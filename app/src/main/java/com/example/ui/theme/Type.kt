@@ -11,6 +11,7 @@ import com.example.R
 val AppFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Normal),
     Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
 )
 
 val TimecodeTextStyle = TextStyle(

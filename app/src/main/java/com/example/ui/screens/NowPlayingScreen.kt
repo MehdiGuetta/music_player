@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,16 +32,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -49,6 +55,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,24 +70,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -130,11 +143,17 @@ fun NowPlayingScreen(
     BackHandler(onBack = onCollapse)
 
     val song = playbackState.currentSong ?: return
-    var showOverflowSheet by remember { mutableStateOf(false) }
-    var showLyricsSheet by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(song.id, lyricsState.isLoading, lyricsState.hasLyrics) {
+        if (!lyricsState.isLoading && !lyricsState.hasLyrics) {
+            showLyrics = false
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -143,18 +162,21 @@ fun NowPlayingScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         val minContentHeight = maxHeight
+        val maxSquareWidth = (maxHeight - 310.dp).coerceAtLeast(200.dp)
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = minContentHeight)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 12.dp),
+                .padding(top = 8.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Minimalist top bar: collapse + overflow
+            // Top bar: collapse arrow on left, three-dot overflow menu on right
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -172,50 +194,200 @@ fun NowPlayingScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = { showOverflowSheet = true },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_menu_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More options",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("now_playing_menu_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text("Playback speed · ${formatPlaybackSpeed(playbackState.playbackSpeed)}")
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Speed,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showSpeedSheet = true
+                            },
+                            modifier = Modifier.testTag("now_playing_speed_button"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text("Equalizer · ${if (equalizerEnabled) "On" else "Off"}")
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Equalizer,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenEqualizer()
+                            },
+                            modifier = Modifier.testTag("now_playing_menu_equalizer"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                val timerLabel = playbackState.sleepTimerRemainingMs
+                                    ?.let(::formatSleepTimerRemaining) ?: "Off"
+                                Text("Sleep timer · $timerLabel")
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showSleepTimerSheet = true
+                            },
+                            modifier = Modifier.testTag("now_playing_menu_sleep_timer"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to playlist") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onAddToPlaylist(song)
+                            },
+                            modifier = Modifier.testTag("now_playing_menu_add_to_playlist"),
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Large square artwork (no shadow, no rounded corners)
-            AlbumArtwork(
-                song = song,
+            // 1:1 square artwork (16dp rounded, 24dp side margins) or inline lyrics with crossfade
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 360.dp)
                     .fillMaxWidth()
-                    .aspectRatio(1f),
-                shape = RectangleShape,
-                iconSize = 64.dp,
-                artworkSize = 360.dp,
-                crossfade = false,
-            )
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = maxSquareWidth)
+                        .fillMaxWidth()
+                        .aspectRatio(1f),
+                ) {
+                    Crossfade(
+                        targetState = showLyrics && lyricsState.hasLyrics,
+                        animationSpec = tween(durationMillis = 220),
+                        modifier = Modifier.fillMaxSize(),
+                        label = "artwork_lyrics_crossfade",
+                    ) { showingLyrics ->
+                        if (showingLyrics) {
+                            SyncedLyricsCard(
+                                lyricsState = lyricsState,
+                                positionStateFlow = positionStateFlow,
+                                onSeekTo = onSeekTo,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            AlbumArtwork(
+                                song = song,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(16.dp),
+                                iconSize = 64.dp,
+                                artworkSize = 420.dp,
+                                crossfade = false,
+                            )
+                        }
+                    }
+
+                    // 40dp round lyrics toggle button in bottom-right corner
+                    if (lyricsState.isLoading || lyricsState.hasLyrics) {
+                        val canToggleLyrics = !lyricsState.isLoading && lyricsState.hasLyrics
+                        val interactionSource = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .size(48.dp)
+                                .clickable(
+                                    enabled = canToggleLyrics,
+                                    role = Role.Button,
+                                    interactionSource = interactionSource,
+                                    indication = ripple(bounded = false, radius = 20.dp),
+                                    onClick = { showLyrics = !showLyrics },
+                                )
+                                .testTag("now_playing_lyrics_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (lyricsState.isLoading) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 1.75.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (showLyrics) {
+                                            Icons.Filled.Lyrics
+                                        } else {
+                                            Icons.Outlined.Lyrics
+                                        },
+                                        contentDescription = if (showLyrics) "Show album artwork" else "Show lyrics",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Title, artist, subtle favorite toggle
+            // Title and artist left-aligned, favorite heart on the right
             Row(
                 modifier = Modifier
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
                         text = song.title,
@@ -252,23 +424,27 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Thin seek bar and timecodes
-            Box(modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+            // Thin seek bar with elapsed and total time
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            ) {
                 NowPlayingSeekSection(
                     positionStateFlow = positionStateFlow,
                     onSeekTo = onSeekTo,
                 )
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Five simple transport icons: shuffle, previous, play/pause, next, repeat
+            // Controls row: shuffle, previous, large play/pause, next, repeat
             Row(
                 modifier = Modifier
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -300,21 +476,21 @@ fun NowPlayingScreen(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(34.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(64.dp)
                         .testTag("now_playing_play_pause_button"),
                 ) {
                     Icon(
                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(46.dp),
                     )
                 }
 
@@ -328,7 +504,7 @@ fun NowPlayingScreen(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(34.dp),
                     )
                 }
 
@@ -356,53 +532,31 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Bottom row: queue icon on the left and nothing else
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                IconButton(
+                    onClick = { showQueueSheet = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("now_playing_queue_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Open queue",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
-    }
-
-    if (showOverflowSheet) {
-        NowPlayingOverflowSheet(
-            queueCount = playbackState.queueItems.size,
-            playbackSpeed = playbackState.playbackSpeed,
-            equalizerEnabled = equalizerEnabled,
-            sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
-            onDismiss = { showOverflowSheet = false },
-            onOpenQueue = {
-                showOverflowSheet = false
-                showQueueSheet = true
-            },
-            onOpenLyrics = {
-                showOverflowSheet = false
-                showLyricsSheet = true
-            },
-            onOpenSpeed = {
-                showOverflowSheet = false
-                showSpeedSheet = true
-            },
-            onOpenEqualizer = {
-                showOverflowSheet = false
-                onOpenEqualizer()
-            },
-            onOpenSleepTimer = {
-                showOverflowSheet = false
-                showSleepTimerSheet = true
-            },
-            onAddToPlaylist = {
-                showOverflowSheet = false
-                onAddToPlaylist(song)
-            },
-        )
-    }
-
-    if (showLyricsSheet) {
-        LyricsBottomSheet(
-            song = song,
-            lyricsState = lyricsState,
-            positionStateFlow = positionStateFlow,
-            onSeekTo = onSeekTo,
-            onDismiss = { showLyricsSheet = false },
-        )
     }
 
     if (showSleepTimerSheet) {
@@ -554,206 +708,6 @@ private fun NowPlayingSeekSection(
                 style = TimecodeTextStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("now_playing_total_time"),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NowPlayingOverflowSheet(
-    queueCount: Int,
-    playbackSpeed: Float,
-    equalizerEnabled: Boolean,
-    sleepTimerRemainingMs: Long?,
-    onDismiss: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onOpenLyrics: () -> Unit,
-    onOpenSpeed: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 24.dp),
-        ) {
-            OverflowMenuRow(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                label = "Queue",
-                trailingValue = "$queueCount",
-                isActive = false,
-                onClick = onOpenQueue,
-                testTag = "now_playing_queue_button",
-            )
-            OverflowMenuRow(
-                icon = Icons.Rounded.Lyrics,
-                label = "Lyrics",
-                trailingValue = null,
-                isActive = false,
-                onClick = onOpenLyrics,
-                testTag = "now_playing_lyrics_button",
-            )
-            OverflowMenuRow(
-                icon = Icons.Rounded.Speed,
-                label = "Playback speed",
-                trailingValue = formatPlaybackSpeed(playbackSpeed),
-                isActive = abs(playbackSpeed - 1.0f) > 0.01f,
-                onClick = onOpenSpeed,
-                testTag = "now_playing_speed_button",
-            )
-            OverflowMenuRow(
-                icon = Icons.Rounded.Equalizer,
-                label = "Equalizer",
-                trailingValue = if (equalizerEnabled) "On" else "Off",
-                isActive = equalizerEnabled,
-                onClick = onOpenEqualizer,
-                testTag = "now_playing_menu_equalizer",
-            )
-            OverflowMenuRow(
-                icon = Icons.Rounded.Bedtime,
-                label = "Sleep timer",
-                trailingValue = sleepTimerRemainingMs?.let(::formatSleepTimerRemaining) ?: "Off",
-                isActive = sleepTimerRemainingMs != null,
-                onClick = onOpenSleepTimer,
-                testTag = "now_playing_menu_sleep_timer",
-            )
-            OverflowMenuRow(
-                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                label = "Add to playlist",
-                trailingValue = null,
-                isActive = false,
-                showDivider = false,
-                onClick = onAddToPlaylist,
-                testTag = "now_playing_menu_add_to_playlist",
-            )
-        }
-    }
-}
-
-@Composable
-private fun OverflowMenuRow(
-    icon: ImageVector,
-    label: String,
-    trailingValue: String?,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-    showDivider: Boolean = true,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(21.dp),
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (trailingValue != null) {
-                Text(
-                    text = trailingValue,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                    ),
-                    color = if (isActive) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
-        if (showDivider) {
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = 61.dp, end = 24.dp),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LyricsBottomSheet(
-    song: Song,
-    lyricsState: LyricsUiState,
-    positionStateFlow: StateFlow<PlaybackPositionState>,
-    onSeekTo: (Long) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 340.dp, max = 560.dp)
-                .padding(bottom = 16.dp),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            SyncedLyricsCard(
-                lyricsState = lyricsState,
-                positionStateFlow = positionStateFlow,
-                onSeekTo = onSeekTo,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
             )
         }
     }
