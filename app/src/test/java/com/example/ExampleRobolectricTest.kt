@@ -646,4 +646,33 @@ class ExampleRobolectricTest {
         assertEquals(listOf("1_1", "1_2"), album.discGroups[0].songs.map { it.id })
         assertEquals(listOf("2_1", "2_2"), album.discGroups[1].songs.map { it.id })
     }
+
+    @Test
+    fun `partial disc 1 tags with untagged disc 2 tracks separates cleanly without merging into disc 1`() {
+        fun song(id: String, title: String, track: Int, disc: Int?) = Song(
+            id = id,
+            title = title,
+            artist = "Ed Sheeran",
+            album = "+-=÷× (Tour Collection: Live)",
+            durationMs = 200_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            trackNumber = track,
+            discNumber = disc,
+        )
+
+        val album = groupSongsIntoAlbums(
+            listOf(
+                song("live_1", "Tides - Live", 1, disc = 1),
+                song("live_2", "BLOW - Live", 2, disc = 1),
+                song("studio_1", "The A Team", 1, disc = null),
+                song("studio_2", "You Need Me", 2, disc = null),
+            ),
+        ).single()
+
+        assertEquals(2, album.discGroups.size)
+        assertEquals(listOf("live_1", "live_2"), album.discGroups[0].songs.map { it.id })
+        assertEquals(listOf("studio_1", "studio_2"), album.discGroups[1].songs.map { it.id })
+    }
 }

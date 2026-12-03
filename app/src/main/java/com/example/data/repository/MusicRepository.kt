@@ -11,6 +11,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.MetadataRetriever
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import com.example.R
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.LyricsCacheEntity
@@ -27,6 +34,7 @@ import com.example.data.model.parseMediaStoreTrack
 import com.example.data.remote.LrcLibClient
 import com.example.data.remote.LrcLibFetchResult
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -96,8 +104,6 @@ class MusicRepository(
             if (indices.size < 2) continue
             val albumSongs = indices.map { songs[it] }
             val hasMissingDisc = albumSongs.any { (it.discNumber ?: 0) <= 0 }
-            if (!hasMissingDisc) continue
-
             val hasExplicitDisc = albumSongs.any { (it.discNumber ?: 0) > 0 }
             val hasRepeatingTracks = albumSongs
                 .mapNotNull { it.trackNumber?.takeIf { t -> t > 0 } }
@@ -105,10 +111,10 @@ class MusicRepository(
                 .eachCount()
                 .values
                 .any { it > 1 }
-            if (hasExplicitDisc || hasRepeatingTracks) {
+            if (hasRepeatingTracks || (hasMissingDisc && hasExplicitDisc)) {
                 for (idx in indices) {
                     val song = songs[idx]
-                    if (!song.isSample && (song.discNumber ?: 0) <= 0) {
+                    if (!song.isSample && (hasRepeatingTracks || (song.discNumber ?: 0) <= 0)) {
                         indicesToProbe += idx
                     }
                 }
@@ -119,15 +125,64 @@ class MusicRepository(
         val updated = songs.toMutableList()
         for (idx in indicesToProbe) {
             val song = updated[idx]
-            val retrievedDisc = readDiscTagFromMetadataRetriever(song)
-            if (retrievedDisc != null) {
-                updated[idx] = song.copy(discNumber = retrievedDisc)
+            val directTag = AudioTagReader.readFromUri(context, song.uri, song.filePath)
+            val retrievedDisc = directTag?.discNumber
+                ?: readDiscTagFromMedia3Retriever(song)
+                ?: readDiscTagFromNativeRetriever(song)
+            val resolvedTrack = song.trackNumber ?: directTag?.trackNumber
+            if (retrievedDisc != null || resolvedTrack != song.trackNumber) {
+                updated[idx] = song.copy(
+                    discNumber = retrievedDisc ?: song.discNumber,
+                    trackNumber = resolvedTrack,
+                )
             }
         }
         return updated
     }
 
-    private fun readDiscTagFromMetadataRetriever(song: Song): Int? {
+    @OptIn(UnstableApi::class)
+    private fun readDiscTagFromMedia3Retriever(song: Song): Int? {
+        if (song.isSample) return null
+        return runCatching {
+            val trackGroups = MetadataRetriever
+                .retrieveMetadata(context, MediaItem.fromUri(song.uri))
+                .get(2, TimeUnit.SECONDS)
+
+            for (i in 0 until trackGroups.length) {
+                val group = trackGroups[i]
+                for (j in 0 until group.length) {
+                    val metadata = group.getFormat(j).metadata ?: continue
+                    val populated = MediaMetadata.Builder()
+                        .populateFromMetadata(metadata)
+                        .build()
+                    populated.discNumber?.takeIf { it > 0 }?.let { return@runCatching it }
+
+                    for (k in 0 until metadata.length()) {
+                        val entry = metadata[k]
+                        when (entry) {
+                            is VorbisComment -> {
+                                val key = entry.key.trim().uppercase()
+                                if (key == "DISCNUMBER" || key == "DISC" || key == "DISC_NUMBER" || key == "TPOS") {
+                                    parseMediaStoreDiscNumber(entry.value)?.let { return@runCatching it }
+                                }
+                            }
+                            is TextInformationFrame -> {
+                                if (entry.id.equals("TPOS", ignoreCase = true) ||
+                                    entry.id.equals("TPA", ignoreCase = true)
+                                ) {
+                                    entry.values.firstOrNull()?.let(::parseMediaStoreDiscNumber)
+                                        ?.let { return@runCatching it }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun readDiscTagFromNativeRetriever(song: Song): Int? {
         if (song.isSample) return null
         val retriever = MediaMetadataRetriever()
         return try {

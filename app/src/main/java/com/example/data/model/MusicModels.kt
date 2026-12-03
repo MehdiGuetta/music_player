@@ -235,8 +235,19 @@ fun organizeAlbumDiscs(songs: List<Song>): AlbumDiscOrganization {
             .any { it > 1 }
 
         if (!hasRepeatingTracks) {
+            val disc1ExplicitTracks = explicitDiscSongs
+                .filter { it.first == 1 }
+                .mapNotNull { it.second.trackNumber?.takeIf { t -> t > 0 } }
+                .toSet()
+            val targetDisc = if (disc1ExplicitTracks.isNotEmpty() &&
+                noDiscWithTrack.any { it.trackNumber in disc1ExplicitTracks }
+            ) {
+                explicitDiscSongs.maxOf { it.first } + 1
+            } else {
+                1
+            }
             for (song in noDiscWithTrack) {
-                inferredDiscSongs += 1 to song
+                inferredDiscSongs += targetDisc to song
             }
         } else {
             val folders = noDiscWithTrack.map(::songFolderKey)
