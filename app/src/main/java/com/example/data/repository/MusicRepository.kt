@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -14,8 +15,11 @@ import com.example.data.local.MusicDao
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSongCrossRef
+import com.example.data.model.LrcParser
+import com.example.data.model.LyricLine
 import com.example.data.model.Playlist
 import com.example.data.model.Song
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -77,15 +81,20 @@ class MusicRepository(
     private fun queryDeviceSongs(): List<Song> {
         val songs = mutableListOf<Song>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DATE_ADDED,
-        )
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.DATA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+                add(MediaStore.Audio.Media.DISPLAY_NAME)
+            }
+        }.toTypedArray()
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 1000"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
@@ -104,6 +113,17 @@ class MusicRepository(
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else {
+                    -1
+                }
+                val displayNameCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                } else {
+                    -1
+                }
 
                 val albumArtBaseUri = Uri.parse("content://media/external/audio/albumart")
 
@@ -120,6 +140,9 @@ class MusicRepository(
                     val albumId = cursor.getLong(albumIdCol)
                     val durationMs = cursor.getLong(durationCol)
                     val dateAdded = cursor.getLong(dateAddedCol)
+                    val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
+                    val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol) else null
 
                     val contentUri = ContentUris.withAppendedId(collection, mediaId)
                     val artworkUri = if (albumId > 0) {
@@ -139,6 +162,9 @@ class MusicRepository(
                             uri = contentUri,
                             artworkUri = artworkUri,
                             isSample = false,
+                            filePath = filePath,
+                            relativePath = relativePath,
+                            displayName = displayName,
                         )
                     )
                 }
@@ -262,5 +288,108 @@ class MusicRepository(
 
     suspend fun clearPlayHistory() {
         musicDao.clearPlayHistory()
+    }
+
+    suspend fun loadLyricsForSong(song: Song): List<LyricLine> = withContext(Dispatchers.IO) {
+        if (song.isSample) return@withContext emptyList()
+
+        val rawLrcText = readSiblingLrcFromFilesystem(song)
+            ?: readSiblingLrcFromMediaStore(song)
+            ?: return@withContext emptyList()
+
+        LrcParser.parse(rawLrcText)
+    }
+
+    private fun readSiblingLrcFromFilesystem(song: Song): String? {
+        val resolvedPath = song.filePath ?: song.uri.takeIf { it.scheme == ContentResolver.SCHEME_FILE }?.path
+        if (resolvedPath.isNullOrBlank()) return null
+
+        val audioFile = File(resolvedPath)
+        val parentDir = audioFile.parentFile ?: return null
+        val fileBaseName = audioFile.nameWithoutExtension
+        val candidateNames = buildList {
+            if (fileBaseName.isNotBlank()) add(fileBaseName)
+            val titleTrimmed = song.title.trim()
+            if (titleTrimmed.isNotBlank() && !titleTrimmed.equals(fileBaseName, ignoreCase = true)) {
+                add(titleTrimmed)
+            }
+        }
+
+        for (base in candidateNames) {
+            val directFile = File(parentDir, "$base.lrc")
+            if (directFile.isFile && directFile.canRead()) {
+                return runCatching { directFile.readText(Charsets.UTF_8) }.getOrNull()
+            }
+        }
+
+        val siblingFiles = runCatching { parentDir.listFiles() }.getOrNull() ?: return null
+        for (base in candidateNames) {
+            val match = siblingFiles.firstOrNull { candidate ->
+                candidate.isFile &&
+                    candidate.canRead() &&
+                    candidate.extension.equals("lrc", ignoreCase = true) &&
+                    candidate.nameWithoutExtension.equals(base, ignoreCase = true)
+            }
+            if (match != null) {
+                return runCatching { match.readText(Charsets.UTF_8) }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun readSiblingLrcFromMediaStore(song: Song): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val relPath = song.relativePath?.takeIf { it.isNotBlank() } ?: return null
+
+        val displayBase = song.displayName
+            ?.substringBeforeLast('.')
+            ?.takeIf { it.isNotBlank() }
+            ?: song.filePath?.let { File(it).nameWithoutExtension }?.takeIf { it.isNotBlank() }
+
+        val candidateFilenames = buildList {
+            if (!displayBase.isNullOrBlank()) add("$displayBase.lrc")
+            val titleTrimmed = song.title.trim()
+            if (titleTrimmed.isNotBlank() && !titleTrimmed.equals(displayBase, ignoreCase = true)) {
+                add("$titleTrimmed.lrc")
+            }
+        }
+        if (candidateFilenames.isEmpty()) return null
+
+        val filesUri = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+        )
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val selectionArgs = arrayOf(relPath)
+
+        return runCatching {
+            context.contentResolver.query(
+                filesUri,
+                projection,
+                selection,
+                selectionArgs,
+                null,
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                var matchedId: Long? = null
+
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol) ?: continue
+                    if (candidateFilenames.any { it.equals(name, ignoreCase = true) }) {
+                        matchedId = cursor.getLong(idCol)
+                        break
+                    }
+                }
+
+                matchedId?.let { id ->
+                    val targetUri = ContentUris.withAppendedId(filesUri, id)
+                    context.contentResolver.openInputStream(targetUri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                }
+            }
+        }.getOrNull()
     }
 }

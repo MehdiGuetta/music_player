@@ -8,6 +8,7 @@ import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
+import com.example.data.model.LyricLine
 import com.example.data.model.PlayedSongItem
 import com.example.data.model.Playlist
 import com.example.data.model.SHORT_AUDIO_DURATION_MS
@@ -30,11 +31,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class LyricsUiState(
+    val songId: String? = null,
+    val lines: List<LyricLine> = emptyList(),
+    val isLoading: Boolean = false,
+)
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -200,6 +210,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
 
     val equalizerState: StateFlow<EqualizerUiState> = audioEffectsManager.uiState
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lyricsState: StateFlow<LyricsUiState> = playbackState
+        .map { it.currentSong }
+        .distinctUntilChangedBy { it?.id }
+        .flatMapLatest { song ->
+            if (song == null) {
+                flowOf(LyricsUiState())
+            } else {
+                flow {
+                    emit(LyricsUiState(songId = song.id, isLoading = true))
+                    val lines = musicRepository.loadLyricsForSong(song)
+                    emit(LyricsUiState(songId = song.id, lines = lines, isLoading = false))
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = LyricsUiState(),
+        )
 
     init {
         playbackController.connect()

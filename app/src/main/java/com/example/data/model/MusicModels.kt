@@ -14,6 +14,9 @@ data class Song(
     val artworkUri: Uri?,
     @param:DrawableRes val fallbackDrawableResId: Int? = null,
     val isSample: Boolean = false,
+    val filePath: String? = null,
+    val relativePath: String? = null,
+    val displayName: String? = null,
 )
 
 enum class SortOption(val label: String) {
@@ -39,6 +42,11 @@ data class PlayedSongItem(
     val song: Song,
     val playCount: Int,
     val lastPlayedAt: Long,
+)
+
+data class LyricLine(
+    val timestampMs: Long,
+    val text: String,
 )
 
 data class AlbumGroup(

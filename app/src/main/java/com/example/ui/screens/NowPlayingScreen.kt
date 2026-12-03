@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -74,6 +79,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +92,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.Song
 import com.example.playback.PlaybackUiState
+import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.QueueBottomSheet
+import com.example.ui.components.SyncedLyricsCard
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
 import com.example.ui.components.rememberAlbumTintPalette
@@ -99,6 +107,7 @@ import kotlin.math.roundToInt
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
+    lyricsState: LyricsUiState,
     isFavorite: Boolean,
     equalizerEnabled: Boolean,
     onCollapse: () -> Unit,
@@ -123,6 +132,7 @@ fun NowPlayingScreen(
     val song = playbackState.currentSong ?: return
     val albumPalette = rememberAlbumTintPalette(song)
     var menuExpanded by remember { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -335,26 +345,43 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Large rounded album artwork
-            Box(
+            // Large rounded album artwork or synced lyrics
+            AnimatedContent(
+                targetState = showLyrics,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "nowPlayingArtworkOrLyrics",
                 modifier = Modifier
                     .widthIn(max = 340.dp)
                     .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .scale(artworkScale)
-                    .shadow(
-                        elevation = 20.dp,
-                        shape = RoundedCornerShape(26.dp),
-                        ambientColor = albumPalette.dominant,
-                        spotColor = albumPalette.vibrant,
-                    ),
-            ) {
-                AlbumArtwork(
-                    song = song,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(26.dp),
-                    iconSize = 72.dp,
-                )
+                    .aspectRatio(1f),
+            ) { lyricsVisible ->
+                if (lyricsVisible) {
+                    SyncedLyricsCard(
+                        lyricsState = lyricsState,
+                        currentPositionMs = sliderPosition.toLong(),
+                        onSeekTo = onSeekTo,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(artworkScale)
+                            .shadow(
+                                elevation = 20.dp,
+                                shape = RoundedCornerShape(26.dp),
+                                ambientColor = albumPalette.dominant,
+                                spotColor = albumPalette.vibrant,
+                            ),
+                    ) {
+                        AlbumArtwork(
+                            song = song,
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(26.dp),
+                            iconSize = 72.dp,
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(28.dp))
@@ -540,15 +567,16 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Secondary actions: Playback Speed + Queue
+            // Secondary actions: Playback Speed + Lyrics Toggle + Queue
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val isCustomSpeed = abs(playbackState.playbackSpeed - 1.0f) > 0.01f
                 FilledTonalButton(
                     onClick = { showSpeedSheet = true },
                     shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     colors = if (isCustomSpeed) {
                         ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -564,16 +592,46 @@ fun NowPlayingScreen(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = formatPlaybackSpeed(playbackState.playbackSpeed),
                         style = TimecodeTextStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = { showLyrics = !showLyrics },
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    colors = if (showLyrics) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    },
+                    modifier = Modifier.testTag("now_playing_lyrics_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Lyrics",
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
 
                 FilledTonalButton(
                     onClick = { showQueueSheet = true },
                     shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier.testTag("now_playing_queue_button"),
                 ) {
                     Icon(
@@ -581,8 +639,12 @@ fun NowPlayingScreen(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Queue (${playbackState.queueItems.size})")
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Queue (${playbackState.queueItems.size})",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
 

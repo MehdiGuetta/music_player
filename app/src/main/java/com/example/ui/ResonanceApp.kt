@@ -155,6 +155,7 @@ fun ResonanceApp(
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
+    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
@@ -655,6 +656,7 @@ fun ResonanceApp(
             if (currentSong != null) {
                 NowPlayingScreen(
                     playbackState = playbackState,
+                    lyricsState = lyricsState,
                     isFavorite = favoriteIds.contains(currentSong.id),
                     equalizerEnabled = equalizerState.enabled,
                     onCollapse = { showNowPlaying = false },
