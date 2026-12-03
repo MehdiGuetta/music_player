@@ -75,4 +75,13 @@ interface MusicDao {
 
     @Query("DELETE FROM play_history")
     suspend fun clearPlayHistory()
+
+    @Query("SELECT * FROM lyrics_cache WHERE songId = :songId LIMIT 1")
+    suspend fun getLyricsCache(songId: String): LyricsCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLyricsCache(entry: LyricsCacheEntity)
+
+    @Query("DELETE FROM lyrics_cache")
+    suspend fun clearLyricsCache()
 }

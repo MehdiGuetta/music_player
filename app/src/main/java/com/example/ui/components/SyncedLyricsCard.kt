@@ -48,18 +48,19 @@ fun SyncedLyricsCard(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val lines = lyricsState.lines
-    val activeLineIndex = remember(lines, currentPositionMs) {
-        LrcParser.findActiveLineIndex(lines, currentPositionMs)
+    val syncedLines = lyricsState.syncedLines
+    val plainLines = lyricsState.plainLines
+    val activeLineIndex = remember(syncedLines, currentPositionMs) {
+        LrcParser.findActiveLineIndex(syncedLines, currentPositionMs)
     }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(lyricsState.songId) {
+    LaunchedEffect(lyricsState.songId, syncedLines.isNotEmpty(), plainLines.isNotEmpty()) {
         listState.scrollToItem(0)
     }
 
     LaunchedEffect(activeLineIndex, lyricsState.songId) {
-        if (activeLineIndex >= 0 && lines.isNotEmpty() && !listState.isScrollInProgress) {
+        if (activeLineIndex >= 0 && syncedLines.isNotEmpty() && !listState.isScrollInProgress) {
             val viewportHeight = listState.layoutInfo.viewportSize.height
             val centerOffset = if (viewportHeight > 0) -(viewportHeight / 3) else -160
             listState.animateScrollToItem(
@@ -90,7 +91,7 @@ fun SyncedLyricsCard(
                         )
                     }
                 }
-                lines.isEmpty() -> {
+                !lyricsState.hasLyrics -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -114,14 +115,14 @@ fun SyncedLyricsCard(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "No matching .lrc file found next to this track.",
+                            text = "No matching lyrics found for this track.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
-                else -> {
+                syncedLines.isNotEmpty() -> {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -131,7 +132,7 @@ fun SyncedLyricsCard(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(
-                            items = lines,
+                            items = syncedLines,
                             key = { index, line -> "${index}_${line.timestampMs}" },
                         ) { index, line ->
                             val isActive = index == activeLineIndex
@@ -176,31 +177,69 @@ fun SyncedLyricsCard(
                         }
                     }
 
-                    // Soft edge gradients for polish
-                    Box(
+                    LyricsEdgeGradients(cardColor = cardColor)
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(cardColor, Color.Transparent),
-                                ),
-                            ),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, cardColor),
-                                ),
-                            ),
-                    )
+                            .fillMaxSize()
+                            .testTag("now_playing_plain_lyrics_list"),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(
+                            items = plainLines,
+                            key = { index, _ -> "plain_$index" },
+                        ) { index, line ->
+                            if (line.isBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            } else {
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("plain_lyric_line_$index"),
+                                )
+                            }
+                        }
+                    }
+
+                    LyricsEdgeGradients(cardColor = cardColor)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.LyricsEdgeGradients(
+    cardColor: Color,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .align(Alignment.TopCenter)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(cardColor, Color.Transparent),
+                ),
+            ),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .align(Alignment.BottomCenter)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, cardColor),
+                ),
+            ),
+    )
 }

@@ -13,8 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistEntity::class,
         PlaylistSongCrossRef::class,
         PlayHistoryEntity::class,
+        LyricsCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class ResonanceDatabase : RoomDatabase() {
@@ -42,6 +43,23 @@ abstract class ResonanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lyrics_cache` (
+                        `songId` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `syncedLyrics` TEXT,
+                        `plainLyrics` TEXT,
+                        `fetchedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`songId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: ResonanceDatabase? = null
 
@@ -52,7 +70,7 @@ abstract class ResonanceDatabase : RoomDatabase() {
                     ResonanceDatabase::class.java,
                     "resonance_music.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

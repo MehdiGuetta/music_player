@@ -7,11 +7,23 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.ResonanceDatabase
 import com.example.data.model.LrcParser
 import com.example.data.model.Song
+import com.example.data.remote.LrcLibClient
 import com.example.data.repository.MusicRepository
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,7 +37,6 @@ class LrcLyricsTest {
 
     private lateinit var context: Context
     private lateinit var database: ResonanceDatabase
-    private lateinit var repository: MusicRepository
 
     @Before
     fun setUp() {
@@ -33,7 +44,6 @@ class LrcLyricsTest {
         database = Room.inMemoryDatabaseBuilder(context, ResonanceDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = MusicRepository(context, database.musicDao())
     }
 
     @After
@@ -72,38 +82,219 @@ class LrcLyricsTest {
     }
 
     @Test
-    fun `loadLyricsForSong finds sibling lrc file next to audio file and returns empty when missing`() = runTest {
+    fun `loadLyricsForSong finds sibling lrc file, caches it, and returns empty when missing offline`() = runTest {
+        val repository = MusicRepository(context, database.musicDao())
         val tempDir = File(context.cacheDir, "lyrics_test_${System.currentTimeMillis()}").apply {
             mkdirs()
         }
         try {
             val audioFile = File(tempDir, "midnight_song.mp3").apply { createNewFile() }
-            val lrcFile = File(tempDir, "midnight_song.lrc").apply {
+            File(tempDir, "midnight_song.lrc").apply {
                 writeText("[00:05.00]Hello world\n[00:10.00]Second verse")
             }
 
-            val songWithLyrics = Song(
+            val songWithLyrics = sampleSong(
                 id = "test_1",
-                title = "Midnight Song",
-                artist = "Artist",
-                album = "Album",
-                durationMs = 120_000L,
-                dateAddedSec = 100L,
-                uri = Uri.fromFile(audioFile),
-                artworkUri = null,
-                filePath = audioFile.absolutePath,
+                file = audioFile,
             )
 
-            val parsed = repository.loadLyricsForSong(songWithLyrics)
-            assertEquals(2, parsed.size)
-            assertEquals("Hello world", parsed[0].text)
-            assertEquals(5_000L, parsed[0].timestampMs)
+            val parsed = repository.loadLyricsForSong(songWithLyrics, fetchOnline = false)
+            assertTrue(parsed.isSynced)
+            assertEquals(2, parsed.syncedLines.size)
+            assertEquals("Hello world", parsed.syncedLines[0].text)
+            assertEquals(5_000L, parsed.syncedLines[0].timestampMs)
 
-            lrcFile.delete()
-            val missing = repository.loadLyricsForSong(songWithLyrics)
-            assertTrue(missing.isEmpty())
+            val missingSong = sampleSong(
+                id = "test_missing",
+                file = File(tempDir, "missing_song.mp3").apply { createNewFile() },
+            )
+            val missing = repository.loadLyricsForSong(missingSong, fetchOnline = false)
+            assertFalse(missing.hasLyrics)
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `lrclib api get prefers syncedLyrics, caches in Room, and works offline on second load`() = runTest {
+        val callCount = AtomicInteger(0)
+        val recordedUrls = mutableListOf<String>()
+        val client = mockLrcLibClient { request ->
+            callCount.incrementAndGet()
+            recordedUrls.add(request.url.toString())
+            jsonResponse(
+                request = request,
+                code = 200,
+                body = """
+                    {
+                      "id": 1,
+                      "trackName": "Starlight",
+                      "artistName": "Luna",
+                      "albumName": "Nocturne",
+                      "duration": 185,
+                      "syncedLyrics": "[00:04.00]Line one\n[00:08.00]Line two",
+                      "plainLyrics": "Plain one\nPlain two"
+                    }
+                """.trimIndent(),
+            )
+        }
+        val repository = MusicRepository(context, database.musicDao(), client)
+        val song = sampleSong(id = "online_synced", durationMs = 185_400L)
+
+        val first = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = 1_000L)
+        assertTrue(first.isSynced)
+        assertEquals(2, first.syncedLines.size)
+        assertEquals("Line one", first.syncedLines[0].text)
+        assertEquals(1, callCount.get())
+        assertTrue(recordedUrls.single().contains("/api/get"))
+        assertTrue(recordedUrls.single().contains("duration=185"))
+
+        // Second call hits Room cache with zero network requests even if fetchOnline=false
+        val second = repository.loadLyricsForSong(song, fetchOnline = false, nowMs = 2_000L)
+        assertTrue(second.isSynced)
+        assertEquals("Line two", second.syncedLines[1].text)
+        assertEquals(1, callCount.get())
+    }
+
+    @Test
+    fun `lrclib falls back to search when get returns 404 and uses plainLyrics when unsynced`() = runTest {
+        val callCount = AtomicInteger(0)
+        val client = mockLrcLibClient { request ->
+            callCount.incrementAndGet()
+            if (request.url.encodedPath.endsWith("/api/get")) {
+                jsonResponse(request, 404, """{"message":"Not found"}""")
+            } else {
+                jsonResponse(
+                    request = request,
+                    code = 200,
+                    body = """
+                        [
+                          {
+                            "id": 10,
+                            "trackName": "Starlight",
+                            "duration": 180,
+                            "plainLyrics": "Verse one\n\nChorus line"
+                          }
+                        ]
+                    """.trimIndent(),
+                )
+            }
+        }
+        val repository = MusicRepository(context, database.musicDao(), client)
+        val song = sampleSong(id = "search_plain", durationMs = 180_000L)
+
+        val first = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = 10_000L)
+        assertFalse(first.isSynced)
+        assertTrue(first.hasLyrics)
+        assertEquals(listOf("Verse one", "", "Chorus line"), first.plainLines)
+        assertEquals(2, callCount.get())
+
+        // Subsequent call served immediately from Room cache
+        val second = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = 20_000L)
+        assertEquals(listOf("Verse one", "", "Chorus line"), second.plainLines)
+        assertEquals(2, callCount.get())
+    }
+
+    @Test
+    fun `not found result is cached in Room and retried only after 7 days`() = runTest {
+        val callCount = AtomicInteger(0)
+        var shouldFindOnRetry = false
+        val client = mockLrcLibClient { request ->
+            callCount.incrementAndGet()
+            if (!shouldFindOnRetry) {
+                jsonResponse(request, 404, if (request.url.encodedPath.endsWith("/api/get")) "{}" else "[]")
+            } else {
+                jsonResponse(
+                    request = request,
+                    code = 200,
+                    body = """{"syncedLyrics":"[00:01.00]Found later"}""",
+                )
+            }
+        }
+        val repository = MusicRepository(context, database.musicDao(), client)
+        val song = sampleSong(id = "not_found_ttl")
+        val dayMs = 24L * 60L * 60L * 1000L
+        val t0 = 1_700_000_000_000L
+
+        val initial = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = t0)
+        assertFalse(initial.hasLyrics)
+        val initialCalls = callCount.get()
+        assertEquals(2, initialCalls) // /api/get + /api/search
+
+        // Within 7 days: cached NOT_FOUND skips network completely
+        shouldFindOnRetry = true
+        val withinTtl = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = t0 + 6 * dayMs)
+        assertFalse(withinTtl.hasLyrics)
+        assertEquals(initialCalls, callCount.get())
+
+        // After 7 days: retries LRCLIB and caches newly found lyrics
+        val afterTtl = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = t0 + 8 * dayMs)
+        assertTrue(afterTtl.isSynced)
+        assertEquals("Found later", afterTtl.syncedLines.single().text)
+        assertEquals(initialCalls + 1, callCount.get())
+    }
+
+    @Test
+    fun `network error does not cache not found so next playback can retry`() = runTest {
+        val callCount = AtomicInteger(0)
+        var failNetwork = true
+        val client = mockLrcLibClient { request ->
+            callCount.incrementAndGet()
+            if (failNetwork) {
+                throw IOException("Offline")
+            }
+            jsonResponse(
+                request = request,
+                code = 200,
+                body = """{"plainLyrics":"Recovered lyrics"}""",
+            )
+        }
+        val repository = MusicRepository(context, database.musicDao(), client)
+        val song = sampleSong(id = "network_retry")
+
+        val offlineResult = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = 1_000L)
+        assertFalse(offlineResult.hasLyrics)
+        assertEquals(1, callCount.get())
+
+        failNetwork = false
+        val onlineResult = repository.loadLyricsForSong(song, fetchOnline = true, nowMs = 2_000L)
+        assertEquals(listOf("Recovered lyrics"), onlineResult.plainLines)
+        assertEquals(2, callCount.get())
+    }
+
+    private fun sampleSong(
+        id: String,
+        durationMs: Long = 180_000L,
+        file: File? = null,
+    ): Song = Song(
+        id = id,
+        title = "Starlight",
+        artist = "Luna",
+        album = "Nocturne",
+        durationMs = durationMs,
+        dateAddedSec = 100L,
+        uri = file?.let { Uri.fromFile(it) } ?: Uri.parse("content://media/external/audio/media/$id"),
+        artworkUri = null,
+        filePath = file?.absolutePath,
+    )
+
+    private fun mockLrcLibClient(handler: (Request) -> Response): LrcLibClient {
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain -> handler(chain.request()) })
+            .build()
+        return LrcLibClient(
+            baseUrl = "https://lrclib.net".toHttpUrl(),
+            client = okHttp,
+        )
+    }
+
+    private fun jsonResponse(request: Request, code: Int, body: String): Response {
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code in 200..299) "OK" else "Error")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
     }
 }

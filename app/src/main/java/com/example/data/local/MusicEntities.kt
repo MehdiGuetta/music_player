@@ -60,3 +60,12 @@ data class PlayHistoryEntity(
     val playCount: Int = 1,
     val lastPlayedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "lyrics_cache")
+data class LyricsCacheEntity(
+    @PrimaryKey val songId: String,
+    val status: String, // "SYNCED", "PLAIN", "NOT_FOUND"
+    val syncedLyrics: String? = null,
+    val plainLyrics: String? = null,
+    val fetchedAt: Long = System.currentTimeMillis(),
+)

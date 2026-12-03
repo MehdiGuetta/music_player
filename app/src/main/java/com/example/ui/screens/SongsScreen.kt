@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.Settings
@@ -24,6 +31,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicOff
@@ -59,8 +67,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.LibrarySortPreferences
 import com.example.data.model.PlayedSongItem
@@ -81,6 +91,8 @@ fun SongsScreen(
     isUsingSampleTracks: Boolean,
     hideShortAudio: Boolean,
     hiddenShortAudioCount: Int,
+    fetchLyricsOnline: Boolean,
+    lyricsFolderUri: String?,
     searchQuery: String,
     sortPreferences: LibrarySortPreferences,
     currentSongId: String?,
@@ -91,6 +103,8 @@ fun SongsScreen(
     onSelectSortOption: (SortOption) -> Unit,
     onToggleSortDirection: () -> Unit,
     onToggleHideShortAudio: (Boolean) -> Unit,
+    onToggleFetchLyricsOnline: (Boolean) -> Unit,
+    onSelectLyricsFolderUri: (String?) -> Unit,
     onClearHistory: () -> Unit,
     onRefreshLibrary: () -> Unit,
     onSongClick: (Song) -> Unit,
@@ -455,8 +469,12 @@ fun SongsScreen(
         LibrarySettingsSheet(
             hideShortAudio = hideShortAudio,
             hiddenShortAudioCount = hiddenShortAudioCount,
+            fetchLyricsOnline = fetchLyricsOnline,
+            lyricsFolderUri = lyricsFolderUri,
             hasPlayHistory = recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty(),
             onToggleHideShortAudio = onToggleHideShortAudio,
+            onToggleFetchLyricsOnline = onToggleFetchLyricsOnline,
+            onSelectLyricsFolderUri = onSelectLyricsFolderUri,
             onClearHistory = onClearHistory,
             onDismiss = { showSettingsSheet = false },
         )
@@ -468,13 +486,44 @@ fun SongsScreen(
 private fun LibrarySettingsSheet(
     hideShortAudio: Boolean,
     hiddenShortAudioCount: Int,
+    fetchLyricsOnline: Boolean,
+    lyricsFolderUri: String?,
     hasPlayHistory: Boolean,
     onToggleHideShortAudio: (Boolean) -> Unit,
+    onToggleFetchLyricsOnline: (Boolean) -> Unit,
+    onSelectLyricsFolderUri: (String?) -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+
+    val lyricsFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    pickedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            if (!lyricsFolderUri.isNullOrBlank() && lyricsFolderUri != pickedUri.toString()) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(lyricsFolderUri),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
+            onSelectLyricsFolderUri(pickedUri.toString())
+        }
+    }
+
+    val folderDisplayLabel = remember(lyricsFolderUri) {
+        lyricsFolderUri?.let(::formatLyricsFolderLabel)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -483,6 +532,7 @@ private fun LibrarySettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
@@ -493,7 +543,7 @@ private fun LibrarySettingsSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Customize which device audio files appear in Resonance.",
+                text = "Customize your library, lyrics sources, and history.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -540,6 +590,121 @@ private fun LibrarySettingsSheet(
                         checked = hideShortAudio,
                         onCheckedChange = onToggleHideShortAudio,
                         modifier = Modifier.testTag("hide_short_audio_switch"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleFetchLyricsOnline(!fetchLyricsOnline) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Fetch lyrics online",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Automatically look up synced or plain lyrics from LRCLIB and cache them offline.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Switch(
+                        checked = fetchLyricsOnline,
+                        onCheckedChange = onToggleFetchLyricsOnline,
+                        modifier = Modifier.testTag("fetch_lyrics_online_switch"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        val initialUri = lyricsFolderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        lyricsFolderLauncher.launch(initialUri)
+                    }
+                    .testTag("choose_lyrics_folder_setting"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Choose lyrics folder",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Check .lrc files in this folder first before local or online lookup.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (folderDisplayLabel != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Selected: $folderDisplayLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (lyricsFolderUri != null) {
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    context.contentResolver.releasePersistableUriPermission(
+                                        Uri.parse(lyricsFolderUri),
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                    )
+                                }
+                                onSelectLyricsFolderUri(null)
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("clear_lyrics_folder_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear lyrics folder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = "Choose lyrics folder",
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -626,6 +791,17 @@ private fun LibrarySettingsSheet(
                 }
             },
         )
+    }
+}
+
+private fun formatLyricsFolderLabel(uriString: String): String {
+    return runCatching {
+        val uri = Uri.parse(uriString)
+        val treeDocId = DocumentsContract.getTreeDocumentId(uri)
+        val afterColon = treeDocId.substringAfter(':', treeDocId)
+        afterColon.ifBlank { treeDocId }
+    }.getOrElse {
+        Uri.decode(uriString).substringAfterLast('/').ifBlank { uriString }
     }
 }
 

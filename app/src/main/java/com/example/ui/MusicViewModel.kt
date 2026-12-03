@@ -42,9 +42,12 @@ import kotlinx.coroutines.launch
 
 data class LyricsUiState(
     val songId: String? = null,
-    val lines: List<LyricLine> = emptyList(),
+    val syncedLines: List<LyricLine> = emptyList(),
+    val plainLines: List<String> = emptyList(),
     val isLoading: Boolean = false,
-)
+) {
+    val hasLyrics: Boolean get() = syncedLines.isNotEmpty() || plainLines.isNotEmpty()
+}
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -211,24 +214,53 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val equalizerState: StateFlow<EqualizerUiState> = audioEffectsManager.uiState
 
+    val fetchLyricsOnline: StateFlow<Boolean> = preferencesRepository.fetchLyricsOnlineFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = true,
+        )
+
+    val lyricsFolderUri: StateFlow<String?> = preferencesRepository.lyricsFolderUriFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null,
+        )
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val lyricsState: StateFlow<LyricsUiState> = playbackState
-        .map { it.currentSong }
-        .distinctUntilChangedBy { it?.id }
-        .flatMapLatest { song ->
+    val lyricsState: StateFlow<LyricsUiState> = combine(
+        playbackState.map { it.currentSong }.distinctUntilChangedBy { it?.id },
+        lyricsFolderUri,
+        fetchLyricsOnline,
+    ) { song, folderUri, fetchOnline ->
+        Triple(song, folderUri, fetchOnline)
+    }
+        .flatMapLatest { (song, folderUri, fetchOnline) ->
             if (song == null) {
                 flowOf(LyricsUiState())
             } else {
                 flow {
                     emit(LyricsUiState(songId = song.id, isLoading = true))
-                    val lines = musicRepository.loadLyricsForSong(song)
-                    emit(LyricsUiState(songId = song.id, lines = lines, isLoading = false))
+                    val content = musicRepository.loadLyricsForSong(
+                        song = song,
+                        lyricsFolderUri = folderUri,
+                        fetchOnline = fetchOnline,
+                    )
+                    emit(
+                        LyricsUiState(
+                            songId = song.id,
+                            syncedLines = content.syncedLines,
+                            plainLines = content.plainLines,
+                            isLoading = false,
+                        ),
+                    )
                 }
             }
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = LyricsUiState(),
         )
 
@@ -293,6 +325,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setHideShortAudio(hide: Boolean) {
         viewModelScope.launch {
             preferencesRepository.saveHideShortAudio(hide)
+        }
+    }
+
+    fun setFetchLyricsOnline(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.saveFetchLyricsOnline(enabled)
+        }
+    }
+
+    fun setLyricsFolderUri(uri: String?) {
+        viewModelScope.launch {
+            preferencesRepository.saveLyricsFolderUri(uri)
         }
     }
 

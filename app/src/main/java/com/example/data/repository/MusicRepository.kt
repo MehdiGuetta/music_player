@@ -8,17 +8,21 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.example.R
 import com.example.data.local.FavoriteEntity
+import com.example.data.local.LyricsCacheEntity
 import com.example.data.local.MusicDao
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSongCrossRef
 import com.example.data.model.LrcParser
-import com.example.data.model.LyricLine
+import com.example.data.model.LyricsContent
 import com.example.data.model.Playlist
 import com.example.data.model.Song
+import com.example.data.remote.LrcLibClient
+import com.example.data.remote.LrcLibFetchResult
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -35,6 +39,7 @@ data class LibraryScanResult(
 class MusicRepository(
     private val context: Context,
     private val musicDao: MusicDao,
+    private val lrcLibClient: LrcLibClient = LrcLibClient(),
 ) {
     val favoriteIdsFlow: Flow<Set<String>> = musicDao.observeFavoriteIds().map { it.toSet() }
 
@@ -290,14 +295,206 @@ class MusicRepository(
         musicDao.clearPlayHistory()
     }
 
-    suspend fun loadLyricsForSong(song: Song): List<LyricLine> = withContext(Dispatchers.IO) {
-        if (song.isSample) return@withContext emptyList()
+    suspend fun loadLyricsForSong(
+        song: Song,
+        lyricsFolderUri: String? = null,
+        fetchOnline: Boolean = true,
+        nowMs: Long = System.currentTimeMillis(),
+    ): LyricsContent = withContext(Dispatchers.IO) {
+        // 1. User-chosen SAF lyrics folder takes highest priority
+        if (!lyricsFolderUri.isNullOrBlank()) {
+            val safLrc = readLrcFromSafFolder(song, lyricsFolderUri)
+            if (!safLrc.isNullOrBlank()) {
+                val content = parseAndCacheLocalLyrics(song.id, safLrc, nowMs)
+                if (content.hasLyrics) return@withContext content
+            }
+        }
 
-        val rawLrcText = readSiblingLrcFromFilesystem(song)
-            ?: readSiblingLrcFromMediaStore(song)
-            ?: return@withContext emptyList()
+        // 2. Sibling .lrc file next to the song
+        val siblingLrc = readSiblingLrcFromFilesystem(song) ?: readSiblingLrcFromMediaStore(song)
+        if (!siblingLrc.isNullOrBlank()) {
+            val content = parseAndCacheLocalLyrics(song.id, siblingLrc, nowMs)
+            if (content.hasLyrics) return@withContext content
+        }
 
-        LrcParser.parse(rawLrcText)
+        // 3. Room lyrics cache (including 7-day NOT_FOUND TTL)
+        val cached = musicDao.getLyricsCache(song.id)
+        if (cached != null) {
+            when (cached.status) {
+                LYRICS_STATUS_SYNCED -> {
+                    val synced = LrcParser.parse(cached.syncedLyrics.orEmpty())
+                    if (synced.isNotEmpty()) {
+                        return@withContext LyricsContent(syncedLines = synced)
+                    }
+                }
+                LYRICS_STATUS_PLAIN -> {
+                    val plain = parsePlainLyrics(cached.plainLyrics.orEmpty())
+                    if (plain.isNotEmpty()) {
+                        return@withContext LyricsContent(plainLines = plain)
+                    }
+                }
+                LYRICS_STATUS_NOT_FOUND -> {
+                    if (nowMs - cached.fetchedAt < NOT_FOUND_CACHE_TTL_MS) {
+                        return@withContext LyricsContent()
+                    }
+                }
+            }
+        }
+
+        // 4. Online LRCLIB fetch if enabled
+        if (!fetchOnline) {
+            return@withContext LyricsContent()
+        }
+
+        when (val result = lrcLibClient.fetchLyrics(song)) {
+            is LrcLibFetchResult.Found -> {
+                val syncedText = result.syncedLyrics?.takeIf { it.isNotBlank() }
+                if (syncedText != null) {
+                    val parsedSynced = LrcParser.parse(syncedText)
+                    if (parsedSynced.isNotEmpty()) {
+                        musicDao.upsertLyricsCache(
+                            LyricsCacheEntity(
+                                songId = song.id,
+                                status = LYRICS_STATUS_SYNCED,
+                                syncedLyrics = syncedText,
+                                plainLyrics = result.plainLyrics,
+                                fetchedAt = nowMs,
+                            ),
+                        )
+                        return@withContext LyricsContent(syncedLines = parsedSynced)
+                    }
+                }
+
+                val plainText = result.plainLyrics?.takeIf { it.isNotBlank() }
+                if (plainText != null) {
+                    val parsedPlain = parsePlainLyrics(plainText)
+                    if (parsedPlain.isNotEmpty()) {
+                        musicDao.upsertLyricsCache(
+                            LyricsCacheEntity(
+                                songId = song.id,
+                                status = LYRICS_STATUS_PLAIN,
+                                syncedLyrics = null,
+                                plainLyrics = plainText,
+                                fetchedAt = nowMs,
+                            ),
+                        )
+                        return@withContext LyricsContent(plainLines = parsedPlain)
+                    }
+                }
+
+                musicDao.upsertLyricsCache(
+                    LyricsCacheEntity(
+                        songId = song.id,
+                        status = LYRICS_STATUS_NOT_FOUND,
+                        fetchedAt = nowMs,
+                    ),
+                )
+                LyricsContent()
+            }
+            LrcLibFetchResult.NotFound -> {
+                musicDao.upsertLyricsCache(
+                    LyricsCacheEntity(
+                        songId = song.id,
+                        status = LYRICS_STATUS_NOT_FOUND,
+                        fetchedAt = nowMs,
+                    ),
+                )
+                LyricsContent()
+            }
+            LrcLibFetchResult.NetworkError -> LyricsContent()
+        }
+    }
+
+    private suspend fun parseAndCacheLocalLyrics(
+        songId: String,
+        rawText: String,
+        nowMs: Long,
+    ): LyricsContent {
+        val synced = LrcParser.parse(rawText)
+        if (synced.isNotEmpty()) {
+            musicDao.upsertLyricsCache(
+                LyricsCacheEntity(
+                    songId = songId,
+                    status = LYRICS_STATUS_SYNCED,
+                    syncedLyrics = rawText,
+                    fetchedAt = nowMs,
+                ),
+            )
+            return LyricsContent(syncedLines = synced)
+        }
+        val plain = parsePlainLyrics(rawText)
+        if (plain.isNotEmpty()) {
+            musicDao.upsertLyricsCache(
+                LyricsCacheEntity(
+                    songId = songId,
+                    status = LYRICS_STATUS_PLAIN,
+                    plainLyrics = rawText,
+                    fetchedAt = nowMs,
+                ),
+            )
+            return LyricsContent(plainLines = plain)
+        }
+        return LyricsContent()
+    }
+
+    private fun parsePlainLyrics(raw: String): List<String> {
+        val normalized = raw
+            .removePrefix("\uFEFF")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .trim()
+        if (normalized.isEmpty()) return emptyList()
+        return normalized.lines()
+    }
+
+    private fun candidateLrcBaseNames(song: Song): List<String> {
+        val resolvedPath = song.filePath ?: song.uri.takeIf { it.scheme == ContentResolver.SCHEME_FILE }?.path
+        val fileBaseName = resolvedPath?.let { File(it).nameWithoutExtension }
+            ?: song.displayName?.substringBeforeLast('.')
+        return buildList {
+            if (!fileBaseName.isNullOrBlank()) add(fileBaseName)
+            val titleTrimmed = song.title.trim()
+            if (titleTrimmed.isNotBlank() && !titleTrimmed.equals(fileBaseName, ignoreCase = true)) {
+                add(titleTrimmed)
+            }
+        }
+    }
+
+    private fun readLrcFromSafFolder(song: Song, folderUriString: String): String? {
+        val treeUri = runCatching { Uri.parse(folderUriString) }.getOrNull() ?: return null
+        val candidateFilenames = candidateLrcBaseNames(song).map { "$it.lrc" }
+        if (candidateFilenames.isEmpty()) return null
+
+        return runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            )
+
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                if (idCol < 0 || nameCol < 0) return@use null
+
+                var matchedDocId: String? = null
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol) ?: continue
+                    if (candidateFilenames.any { it.equals(name, ignoreCase = true) }) {
+                        matchedDocId = cursor.getString(idCol)
+                        break
+                    }
+                }
+
+                matchedDocId?.let { docId ->
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    context.contentResolver.openInputStream(docUri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                }
+            }
+        }.getOrNull()
     }
 
     private fun readSiblingLrcFromFilesystem(song: Song): String? {
@@ -306,14 +503,7 @@ class MusicRepository(
 
         val audioFile = File(resolvedPath)
         val parentDir = audioFile.parentFile ?: return null
-        val fileBaseName = audioFile.nameWithoutExtension
-        val candidateNames = buildList {
-            if (fileBaseName.isNotBlank()) add(fileBaseName)
-            val titleTrimmed = song.title.trim()
-            if (titleTrimmed.isNotBlank() && !titleTrimmed.equals(fileBaseName, ignoreCase = true)) {
-                add(titleTrimmed)
-            }
-        }
+        val candidateNames = candidateLrcBaseNames(song)
 
         for (base in candidateNames) {
             val directFile = File(parentDir, "$base.lrc")
@@ -341,18 +531,7 @@ class MusicRepository(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val relPath = song.relativePath?.takeIf { it.isNotBlank() } ?: return null
 
-        val displayBase = song.displayName
-            ?.substringBeforeLast('.')
-            ?.takeIf { it.isNotBlank() }
-            ?: song.filePath?.let { File(it).nameWithoutExtension }?.takeIf { it.isNotBlank() }
-
-        val candidateFilenames = buildList {
-            if (!displayBase.isNullOrBlank()) add("$displayBase.lrc")
-            val titleTrimmed = song.title.trim()
-            if (titleTrimmed.isNotBlank() && !titleTrimmed.equals(displayBase, ignoreCase = true)) {
-                add("$titleTrimmed.lrc")
-            }
-        }
+        val candidateFilenames = candidateLrcBaseNames(song).map { "$it.lrc" }
         if (candidateFilenames.isEmpty()) return null
 
         val filesUri = MediaStore.Files.getContentUri("external")
@@ -391,5 +570,12 @@ class MusicRepository(
                 }
             }
         }.getOrNull()
+    }
+
+    companion object {
+        const val LYRICS_STATUS_SYNCED = "SYNCED"
+        const val LYRICS_STATUS_PLAIN = "PLAIN"
+        const val LYRICS_STATUS_NOT_FOUND = "NOT_FOUND"
+        const val NOT_FOUND_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }

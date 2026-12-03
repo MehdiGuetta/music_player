@@ -55,6 +55,8 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val EQ_PRESET_INDEX = intPreferencesKey("eq_preset_index")
         val EQ_BAND_LEVELS_MB = stringPreferencesKey("eq_band_levels_mb")
         val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
+        val FETCH_LYRICS_ONLINE = booleanPreferencesKey("fetch_lyrics_online")
+        val LYRICS_FOLDER_URI = stringPreferencesKey("lyrics_folder_uri")
     }
 
     val sortPreferencesFlow: Flow<LibrarySortPreferences> = context.dataStore.data.map { prefs ->
@@ -71,6 +73,14 @@ class PlaybackPreferencesRepository(private val context: Context) {
 
     val equalizerPreferencesFlow: Flow<EqualizerPreferences> = context.dataStore.data.map { prefs ->
         prefs.toEqualizerPreferences()
+    }
+
+    val fetchLyricsOnlineFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.FETCH_LYRICS_ONLINE] ?: true
+    }
+
+    val lyricsFolderUriFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LYRICS_FOLDER_URI]?.takeIf { it.isNotBlank() }
     }
 
     suspend fun getEqualizerPreferences(): EqualizerPreferences {
@@ -152,6 +162,22 @@ class PlaybackPreferencesRepository(private val context: Context) {
             prefs[Keys.EQ_PRESET_INDEX] = eqPrefs.presetIndex
             prefs[Keys.EQ_BAND_LEVELS_MB] = eqPrefs.bandLevelsMb.joinToString("|")
             prefs[Keys.BASS_BOOST_STRENGTH] = eqPrefs.bassBoostStrength.coerceIn(0, 1000)
+        }
+    }
+
+    suspend fun saveFetchLyricsOnline(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FETCH_LYRICS_ONLINE] = enabled
+        }
+    }
+
+    suspend fun saveLyricsFolderUri(uri: String?) {
+        context.dataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) {
+                prefs.remove(Keys.LYRICS_FOLDER_URI)
+            } else {
+                prefs[Keys.LYRICS_FOLDER_URI] = uri
+            }
         }
     }
 

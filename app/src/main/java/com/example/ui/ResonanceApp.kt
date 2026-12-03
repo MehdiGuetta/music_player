@@ -156,6 +156,8 @@ fun ResonanceApp(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val fetchLyricsOnline by viewModel.fetchLyricsOnline.collectAsStateWithLifecycle()
+    val lyricsFolderUri by viewModel.lyricsFolderUri.collectAsStateWithLifecycle()
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
@@ -446,6 +448,8 @@ fun ResonanceApp(
                                 isUsingSampleTracks = isUsingSampleTracks,
                                 hideShortAudio = hideShortAudio,
                                 hiddenShortAudioCount = hiddenShortAudioCount,
+                                fetchLyricsOnline = fetchLyricsOnline,
+                                lyricsFolderUri = lyricsFolderUri,
                                 searchQuery = searchQuery,
                                 sortPreferences = sortPrefs,
                                 currentSongId = playbackState.currentSong?.id,
@@ -456,6 +460,8 @@ fun ResonanceApp(
                                 onSelectSortOption = viewModel::selectSortOption,
                                 onToggleSortDirection = viewModel::toggleSortDirection,
                                 onToggleHideShortAudio = viewModel::setHideShortAudio,
+                                onToggleFetchLyricsOnline = viewModel::setFetchLyricsOnline,
+                                onSelectLyricsFolderUri = viewModel::setLyricsFolderUri,
                                 onClearHistory = viewModel::clearPlayHistory,
                                 onRefreshLibrary = { viewModel.refreshLibrary(userInitiated = true) },
                                 onSongClick = { song -> viewModel.playSong(song, filteredSongs) },

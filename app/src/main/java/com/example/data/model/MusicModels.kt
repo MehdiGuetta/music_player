@@ -49,6 +49,14 @@ data class LyricLine(
     val text: String,
 )
 
+data class LyricsContent(
+    val syncedLines: List<LyricLine> = emptyList(),
+    val plainLines: List<String> = emptyList(),
+) {
+    val hasLyrics: Boolean get() = syncedLines.isNotEmpty() || plainLines.isNotEmpty()
+    val isSynced: Boolean get() = syncedLines.isNotEmpty()
+}
+
 data class AlbumGroup(
     val key: String,
     val name: String,
