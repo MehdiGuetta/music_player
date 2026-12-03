@@ -77,6 +77,33 @@ class LrcLibClient(
         )
     }
 
+    /** Returns every LRCLIB match with lyrics so the user can pick the right one. */
+    fun searchCandidates(query: String): List<LrcLibTrackDto> {
+        if (query.isBlank()) return emptyList()
+        val url = baseUrl.newBuilder()
+            .addPathSegments("api/search")
+            .addQueryParameter("q", query.trim())
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val body = response.body?.string().orEmpty()
+                runCatching { json.decodeFromString<List<LrcLibTrackDto>>(body) }
+                    .getOrNull()
+                    .orEmpty()
+                    .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+                    .take(20)
+            }
+        } catch (_: IOException) {
+            emptyList()
+        }
+    }
+
     private fun queryGetEndpoint(
         trackName: String,
         artistName: String,

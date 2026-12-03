@@ -61,6 +61,26 @@ data class PlayHistoryEntity(
     val lastPlayedAt: Long = System.currentTimeMillis(),
 )
 
+/** User edits made in the app's tag editor, plus the per-song lyrics timing offset. */
+@Entity(tableName = "song_overrides")
+data class SongOverrideEntity(
+    @PrimaryKey val songId: String,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val discNumber: Int? = null,
+    val trackNumber: Int? = null,
+    val lyricsOffsetMs: Long = 0L,
+)
+
+/** Cover art found online for albums whose files have no embedded artwork. */
+@Entity(tableName = "online_artwork")
+data class OnlineArtworkEntity(
+    @PrimaryKey val albumKey: String,
+    val imageUrl: String? = null,
+    val fetchedAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "lyrics_cache")
 data class LyricsCacheEntity(
     @PrimaryKey val songId: String,

@@ -76,6 +76,27 @@ interface MusicDao {
     @Query("DELETE FROM play_history")
     suspend fun clearPlayHistory()
 
+    @Query("SELECT * FROM song_overrides")
+    fun observeSongOverrides(): Flow<List<SongOverrideEntity>>
+
+    @Query("SELECT * FROM song_overrides")
+    suspend fun getAllSongOverrides(): List<SongOverrideEntity>
+
+    @Query("SELECT * FROM song_overrides WHERE songId = :songId LIMIT 1")
+    suspend fun getSongOverride(songId: String): SongOverrideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSongOverride(entity: SongOverrideEntity)
+
+    @Query("SELECT * FROM online_artwork")
+    fun observeOnlineArtwork(): Flow<List<OnlineArtworkEntity>>
+
+    @Query("SELECT * FROM online_artwork WHERE albumKey = :albumKey LIMIT 1")
+    suspend fun getOnlineArtwork(albumKey: String): OnlineArtworkEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOnlineArtwork(entity: OnlineArtworkEntity)
+
     @Query("SELECT * FROM lyrics_cache WHERE songId = :songId LIMIT 1")
     suspend fun getLyricsCache(songId: String): LyricsCacheEntity?
 

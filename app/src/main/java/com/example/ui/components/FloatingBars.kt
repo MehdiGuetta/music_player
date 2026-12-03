@@ -33,7 +33,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.BackgroundDark
 import com.example.ui.theme.GlassBorder
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import com.example.ui.theme.GlassFill
 import com.example.ui.theme.GlassHighlight
 
@@ -50,10 +54,21 @@ data class FloatingNavItem(
  * Translucent "glass look" surface: translucent fill, soft top highlight, hairline border and
  * a shadow. It is not a real backdrop blur (that would need an extra library).
  */
-fun Modifier.glassSurface(shape: Shape): Modifier = this
+fun Modifier.glassSurface(shape: Shape, hazeState: HazeState? = null): Modifier = this
     .shadow(elevation = 12.dp, shape = shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
     .clip(shape)
-    .background(GlassFill)
+    .let { clipped ->
+        if (hazeState != null) {
+            // Real blur of the content behind the bar (Android 12+); older phones get a tint only.
+            clipped.hazeEffect(state = hazeState) {
+                blurRadius = 24.dp
+                backgroundColor = BackgroundDark
+                tints = listOf(HazeTint(GlassFill))
+            }
+        } else {
+            clipped.background(GlassFill)
+        }
+    }
     .background(
         Brush.verticalGradient(
             0f to GlassHighlight,
@@ -72,13 +87,14 @@ fun Modifier.glassCircle(): Modifier = this
 fun FloatingNavBar(
     items: List<FloatingNavItem>,
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
-            .glassSurface(shape)
+            .glassSurface(shape, hazeState)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,

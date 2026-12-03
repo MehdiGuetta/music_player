@@ -14,8 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistSongCrossRef::class,
         PlayHistoryEntity::class,
         LyricsCacheEntity::class,
+        SongOverrideEntity::class,
+        OnlineArtworkEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class ResonanceDatabase : RoomDatabase() {
@@ -60,6 +62,35 @@ abstract class ResonanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `song_overrides` (
+                        `songId` TEXT NOT NULL,
+                        `title` TEXT,
+                        `artist` TEXT,
+                        `album` TEXT,
+                        `discNumber` INTEGER,
+                        `trackNumber` INTEGER,
+                        `lyricsOffsetMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`songId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `online_artwork` (
+                        `albumKey` TEXT NOT NULL,
+                        `imageUrl` TEXT,
+                        `fetchedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`albumKey`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: ResonanceDatabase? = null
 
@@ -70,7 +101,7 @@ abstract class ResonanceDatabase : RoomDatabase() {
                     ResonanceDatabase::class.java,
                     "resonance_music.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lime disc with three equalizer bars (Resonance). Safe zone: 66dp circle in a 108dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#C8E65A"
+        android:pathData="M54,22a32,32 0,1 1,0 64a32,32 0,1 1,0 -64z" />
+    <path
+        android:strokeColor="#0A0A0C"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M43,47L43,61M54,40L54,68M65,45L65,63" />
+</vector>

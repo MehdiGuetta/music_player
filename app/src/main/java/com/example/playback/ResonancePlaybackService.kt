@@ -1,6 +1,11 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.ContentUris
+import android.provider.MediaStore
+import androidx.media3.common.MediaItem
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -16,6 +21,7 @@ import com.example.MainActivity
 import com.example.data.local.MusicDao
 import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
+import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +41,7 @@ class ResonancePlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val historyWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var listeningTickerJob: Job? = null
+    private var smartVolume: SmartVolumeController? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -78,6 +85,19 @@ class ResonancePlaybackService : MediaSessionService() {
             player.setPlaybackSpeed(saved.playbackSpeed.coerceIn(0.5f, 2.0f))
         }
 
+        val volumeController = SmartVolumeController(applicationContext, player, serviceScope)
+        smartVolume = volumeController
+        serviceScope.launch {
+            preferencesRepository.fadeSecondsFlow.collect { seconds ->
+                volumeController.fadeDurationMs = seconds * 1_000L
+            }
+        }
+        serviceScope.launch {
+            preferencesRepository.normalizeVolumeFlow.collect { enabled ->
+                volumeController.normalizationEnabled = enabled
+            }
+        }
+
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
@@ -90,6 +110,8 @@ class ResonancePlaybackService : MediaSessionService() {
                     isPlaying = isPlaying,
                     songId = player.currentMediaItem?.mediaId,
                 )
+                smartVolume?.onIsPlayingChanged()
+                updateWidget(player)
                 if (isPlaying) {
                     startListeningTicker()
                 } else {
@@ -103,7 +125,9 @@ class ResonancePlaybackService : MediaSessionService() {
                     songId = mediaItem?.mediaId,
                     isPlaying = player.isPlaying,
                 )
+                smartVolume?.onMediaItemTransition(reason)
                 persistCurrentSnapshot(player)
+                updateWidget(player)
             }
         })
 
@@ -119,6 +143,43 @@ class ResonancePlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(object : MediaSession.Callback {
+                // Called when the widget or a headset button asks to play while nothing is loaded:
+                // rebuild the last queue from the saved song ids.
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                    serviceScope.launch {
+                        val saved = runCatching { preferencesRepository.getPlaybackState() }.getOrNull()
+                        val ids = saved?.lastQueueIds.orEmpty()
+                            .ifEmpty { listOfNotNull(saved?.lastSongId) }
+                        val items = ids.mapNotNull { id ->
+                            id.removePrefix("ms_").toLongOrNull()?.let { mediaStoreId ->
+                                MediaItem.Builder()
+                                    .setMediaId(id)
+                                    .setUri(
+                                        ContentUris.withAppendedId(
+                                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                            mediaStoreId,
+                                        ),
+                                    )
+                                    .build()
+                            }
+                        }
+                        val startIndex = items.indexOfFirst { it.mediaId == saved?.lastSongId }.coerceAtLeast(0)
+                        future.set(
+                            MediaSession.MediaItemsWithStartPosition(
+                                items,
+                                startIndex,
+                                saved?.lastPositionMs ?: 0L,
+                            ),
+                        )
+                    }
+                    return future
+                }
+            })
             .build()
     }
 
@@ -140,6 +201,8 @@ class ResonancePlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         stopListeningTicker()
+        smartVolume?.release()
+        smartVolume = null
         mediaSession?.player?.let { player ->
             playHistoryTracker.onIsPlayingChanged(
                 isPlaying = false,
@@ -155,6 +218,16 @@ class ResonancePlaybackService : MediaSessionService() {
         }
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun updateWidget(player: Player) {
+        val metadata = player.currentMediaItem?.mediaMetadata
+        WidgetUpdater.update(
+            context = applicationContext,
+            title = metadata?.title?.toString(),
+            artist = metadata?.artist?.toString(),
+            isPlaying = player.isPlaying,
+        )
     }
 
     private fun startListeningTicker() {

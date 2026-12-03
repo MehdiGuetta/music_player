@@ -24,7 +24,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,20 +56,57 @@ fun MiniPlayerBar(
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier,
     onSkipNext: (() -> Unit)? = null,
+    onSkipPrevious: (() -> Unit)? = null,
+    hazeState: HazeState? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val latestOnClick by rememberUpdatedState(onClick)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
-            .glassSurface(shape)
+            .glassSurface(shape, hazeState)
             .clickable(onClick = onClick)
+            // Swipe left = next, swipe right = previous, swipe up = open Now Playing
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragEnd = {
+                        val horizontal = abs(dragX) > abs(dragY)
+                        when {
+                            horizontal && dragX < -swipeThresholdPx -> latestOnSkipNext?.invoke()
+                            horizontal && dragX > swipeThresholdPx -> latestOnSkipPrevious?.invoke()
+                            !horizontal && dragY < -swipeThresholdPx -> latestOnClick()
+                        }
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragX += amount.x
+                        dragY += amount.y
+                    },
+                )
+            }
             .testTag("mini_player_bar"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
+                .graphicsLayer { translationX = dragX * 0.35f }
                 .padding(start = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

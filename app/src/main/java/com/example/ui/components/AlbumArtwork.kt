@@ -11,7 +11,11 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +46,17 @@ fun AlbumArtwork(
     val targetSizePx = remember(density, artworkSize) {
         with(density) { artworkSize.roundToPx().coerceAtLeast(1) }
     }
-    val modelData: Any? = song?.fallbackDrawableResId ?: song?.artworkUri
+    val embeddedModel: Any? = song?.fallbackDrawableResId ?: song?.artworkUri
+    val onlineUrl = onlineArtworkUrl(LocalOnlineArtwork.current, song)
+    val requestOnlineArtwork = LocalRequestOnlineArtwork.current
+    // Falls back to a cover found online when the file has no embedded artwork.
+    var embeddedFailed by remember(embeddedModel) { mutableStateOf(embeddedModel == null) }
+    val modelData: Any? = if (embeddedFailed && onlineUrl != null) onlineUrl else embeddedModel
+    LaunchedEffect(embeddedFailed, onlineUrl, song?.id) {
+        if (embeddedFailed && onlineUrl == null && song != null) {
+            requestOnlineArtwork(song)
+        }
+    }
 
     Box(
         modifier = modifier.clip(shape),
@@ -59,6 +73,12 @@ fun AlbumArtwork(
                     .build()
             }
             val painter = rememberAsyncImagePainter(model = imageRequest)
+            val painterState = painter.state
+            LaunchedEffect(painterState, modelData) {
+                if (painterState is AsyncImagePainter.State.Error && modelData == embeddedModel) {
+                    embeddedFailed = true
+                }
+            }
             if (painter.state !is AsyncImagePainter.State.Success) {
                 FallbackArtworkBox(iconSize = iconSize)
             }

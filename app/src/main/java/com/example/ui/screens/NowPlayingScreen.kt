@@ -1,5 +1,17 @@
 package com.example.ui.screens
 
+import com.example.ui.components.rememberArtworkColor
+import com.example.ui.components.LyricsToolsSheet
+import com.example.ui.components.AudioSettingsSheet
+import com.example.ui.LyricsSearchState
+import com.example.data.remote.LrcLibTrackDto
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.animateColorAsState
 import com.example.ui.components.glassCircle
 import com.example.data.model.LrcParser
 import androidx.compose.runtime.derivedStateOf
@@ -144,6 +156,16 @@ fun NowPlayingScreen(
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    fadeSeconds: Int = 0,
+    normalizeVolume: Boolean = false,
+    onFadeSecondsChange: (Int) -> Unit = {},
+    onNormalizeVolumeChange: (Boolean) -> Unit = {},
+    lyricsOffsetMs: Long = 0L,
+    onLyricsOffsetChange: (Long) -> Unit = {},
+    lyricsSearchState: LyricsSearchState = LyricsSearchState(),
+    onSearchLyrics: (String) -> Unit = {},
+    onChooseLyrics: (LrcLibTrackDto) -> Unit = {},
+    onEditSongInfo: ((Song) -> Unit)? = null,
 ) {
     BackHandler(onBack = onCollapse)
 
@@ -153,6 +175,22 @@ fun NowPlayingScreen(
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showAudioSheet by remember { mutableStateOf(false) }
+    var showLyricsTools by remember { mutableStateOf(false) }
+
+    // Background tinted with the main color of the cover art
+    val artworkColor = rememberArtworkColor(song)
+    val tint by animateColorAsState(
+        targetValue = artworkColor?.copy(alpha = 0.55f) ?: Color.Transparent,
+        animationSpec = tween(durationMillis = 600),
+        label = "now_playing_artwork_tint",
+    )
+    val swipeThresholdPx = with(LocalDensity.current) { 80.dp.toPx() }
+    var artworkDragX by remember { mutableFloatStateOf(0f) }
+    var artworkDragY by remember { mutableFloatStateOf(0f) }
+    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
 
     LaunchedEffect(song.id, lyricsState.isLoading, lyricsState.hasLyrics) {
         if (!lyricsState.isLoading && !lyricsState.hasLyrics) {
@@ -164,6 +202,7 @@ fun NowPlayingScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(listOf(tint, Color.Transparent)))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         val minContentHeight = maxHeight
@@ -281,6 +320,52 @@ fun NowPlayingScreen(
                             modifier = Modifier.testTag("now_playing_menu_sleep_timer"),
                         )
                         DropdownMenuItem(
+                            text = {
+                                Text("Fade & volume · ${if (fadeSeconds > 0) "${fadeSeconds}s" else "Off"}")
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showAudioSheet = true
+                            },
+                            modifier = Modifier.testTag("now_playing_menu_audio"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Lyrics timing & matches") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lyrics,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showLyricsTools = true
+                            },
+                            modifier = Modifier.testTag("now_playing_menu_lyrics_tools"),
+                        )
+                        if (onEditSongInfo != null) {
+                            DropdownMenuItem(
+                                text = { Text("Edit info") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onEditSongInfo(song)
+                                },
+                                modifier = Modifier.testTag("now_playing_menu_edit_info"),
+                            )
+                        }
+                        DropdownMenuItem(
                             text = { Text("Add to playlist") },
                             leadingIcon = {
                                 Icon(
@@ -301,14 +386,48 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Circular artwork with a lime lyrics button on its edge, or the full lyrics view
+            // Circular artwork with a lime lyrics button on its edge, or the full lyrics view.
+            // Swipe the artwork left/right to change song, or down to close.
+            val showingLyrics = showLyrics && lyricsState.hasLyrics
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 24.dp)
+                    .then(
+                        if (showingLyrics) {
+                            Modifier
+                        } else {
+                            Modifier.pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragEnd = {
+                                        val horizontal = abs(artworkDragX) > abs(artworkDragY)
+                                        when {
+                                            horizontal && artworkDragX < -swipeThresholdPx -> latestOnSkipNext()
+                                            horizontal && artworkDragX > swipeThresholdPx -> latestOnSkipPrevious()
+                                            !horizontal && artworkDragY > swipeThresholdPx -> latestOnCollapse()
+                                        }
+                                        artworkDragX = 0f
+                                        artworkDragY = 0f
+                                    },
+                                    onDragCancel = {
+                                        artworkDragX = 0f
+                                        artworkDragY = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        artworkDragX += amount.x
+                                        artworkDragY += amount.y
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    .graphicsLayer {
+                        translationX = artworkDragX * 0.5f
+                        translationY = artworkDragY.coerceAtLeast(0f) * 0.4f
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                val showingLyrics = showLyrics && lyricsState.hasLyrics
                 Crossfade(
                     targetState = showingLyrics,
                     animationSpec = tween(durationMillis = 220),
@@ -607,6 +726,28 @@ fun NowPlayingScreen(
             currentSpeed = playbackState.playbackSpeed,
             onDismiss = { showSpeedSheet = false },
             onSpeedChange = onPlaybackSpeedChange,
+        )
+    }
+
+    if (showAudioSheet) {
+        AudioSettingsSheet(
+            fadeSeconds = fadeSeconds,
+            normalizeVolume = normalizeVolume,
+            onFadeSecondsChange = onFadeSecondsChange,
+            onNormalizeVolumeChange = onNormalizeVolumeChange,
+            onDismiss = { showAudioSheet = false },
+        )
+    }
+
+    if (showLyricsTools) {
+        LyricsToolsSheet(
+            song = song,
+            offsetMs = lyricsOffsetMs,
+            searchState = lyricsSearchState,
+            onOffsetChange = onLyricsOffsetChange,
+            onSearch = onSearchLyrics,
+            onChoose = onChooseLyrics,
+            onDismiss = { showLyricsTools = false },
         )
     }
 
