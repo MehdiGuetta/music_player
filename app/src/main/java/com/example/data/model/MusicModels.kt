@@ -206,7 +206,53 @@ private fun songFolderKey(song: Song): String? {
         ?.lowercase()
 }
 
+/**
+ * Entry point for disc grouping. Uses tag/folder/filename based grouping first; if that leaves live
+ * and studio versions mixed together inside the same disc (typical when disc tags are missing or
+ * wrong), the album is regrouped as Disc 1 = live versions, Disc 2 = studio versions.
+ */
 fun organizeAlbumDiscs(songs: List<Song>): AlbumDiscOrganization {
+    val byTags = organizeAlbumDiscsByTags(songs)
+    return regroupLiveAndStudio(songs, byTags) ?: byTags
+}
+
+private const val MIN_SONGS_PER_COHORT = 3
+
+private fun regroupLiveAndStudio(
+    songs: List<Song>,
+    current: AlbumDiscOrganization,
+): AlbumDiscOrganization? {
+    val live = songs.filter(::isLiveEditionSong)
+    val studio = songs.filterNot(::isLiveEditionSong)
+    if (live.size < MIN_SONGS_PER_COHORT || studio.size < MIN_SONGS_PER_COHORT) return null
+
+    val liveIds = live.map { it.id }.toSet()
+    val mixed = current.discGroups.any { group ->
+        val liveInGroup = group.songs.count { it.id in liveIds }
+        liveInGroup >= 2 && group.songs.size - liveInGroup >= 2
+    }
+    if (!mixed) return null
+
+    // Keep the order the songs already had inside their original disc/track sequence.
+    val originalOrder = current.sortedSongs.withIndex().associate { it.value.id to it.index }
+    fun renumber(cohort: List<Song>, disc: Int): AlbumDiscGroup {
+        val ordered = cohort.sortedBy { originalOrder[it.id] ?: Int.MAX_VALUE }
+        return AlbumDiscGroup(
+            discNumber = disc,
+            songs = ordered.mapIndexed { index, song ->
+                song.copy(discNumber = disc, trackNumber = index + 1)
+            },
+        )
+    }
+
+    val groups = listOf(renumber(live, 1), renumber(studio, 2))
+    return AlbumDiscOrganization(
+        sortedSongs = groups.flatMap { it.songs },
+        discGroups = groups,
+    )
+}
+
+private fun organizeAlbumDiscsByTags(songs: List<Song>): AlbumDiscOrganization {
     if (songs.isEmpty()) {
         return AlbumDiscOrganization(sortedSongs = emptyList(), discGroups = emptyList())
     }
