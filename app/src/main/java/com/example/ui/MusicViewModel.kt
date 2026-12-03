@@ -1,6 +1,14 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
+import android.widget.Toast
+import com.example.CrashLogger
+import com.example.data.local.SongOverrideEntity
+import com.example.data.remote.LrcLibTrackDto
+import com.example.data.repository.LibraryExtrasRepository
+import com.example.data.repository.applySongOverrides
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -43,6 +51,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
+data class LyricsSearchState(
+    val query: String = "",
+    val results: List<LrcLibTrackDto> = emptyList(),
+    val isLoading: Boolean = false,
+    val searched: Boolean = false,
+)
+
+@Immutable
 data class LyricsUiState(
     val songId: String? = null,
     val syncedLines: List<LyricLine> = emptyList(),
@@ -57,6 +73,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val database = ResonanceDatabase.getInstance(application)
     private val preferencesRepository = PlaybackPreferencesRepository(application)
     private val musicRepository = MusicRepository(application, database.musicDao())
+    private val extrasRepository = LibraryExtrasRepository(application, database.musicDao())
     private val audioEffectsManager = AudioEffectsManager.getInstance(application)
     val playbackController = PlaybackController(application, preferencesRepository)
 
@@ -81,8 +98,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = true,
         )
 
-    val allSongs: StateFlow<List<Song>> = combine(_scannedSongs, hideShortAudio) { songs, hideShort ->
-        filterShortAudioSongs(songs, hideShort)
+    /** In-app tag edits and lyrics offsets, keyed by song id. */
+    val songOverrides: StateFlow<Map<String, SongOverrideEntity>> = extrasRepository.overridesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap(),
+        )
+
+    val allSongs: StateFlow<List<Song>> = combine(
+        _scannedSongs,
+        hideShortAudio,
+        songOverrides,
+    ) { songs, hideShort, overrides ->
+        applySongOverrides(filterShortAudioSongs(songs, hideShort), overrides)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -233,12 +262,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = null,
         )
 
+    val fadeSeconds: StateFlow<Int> = preferencesRepository.fadeSecondsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0,
+        )
+
+    val normalizeVolume: StateFlow<Boolean> = preferencesRepository.normalizeVolumeFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
+
+    fun setFadeSeconds(seconds: Int) {
+        viewModelScope.launch { preferencesRepository.saveFadeSeconds(seconds) }
+    }
+
+    fun setNormalizeVolume(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.saveNormalizeVolume(enabled) }
+    }
+
+    private val lyricsReloadTick = MutableStateFlow(0)
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val lyricsState: StateFlow<LyricsUiState> = combine(
+    private val rawLyricsState: StateFlow<LyricsUiState> = combine(
         playbackState.map { it.currentSong }.distinctUntilChangedBy { it?.id },
         lyricsFolderUri,
         fetchLyricsOnline,
-    ) { song, folderUri, fetchOnline ->
+        lyricsReloadTick,
+    ) { song, folderUri, fetchOnline, _ ->
         Triple(song, folderUri, fetchOnline)
     }
         .flatMapLatest { (song, folderUri, fetchOnline) ->
@@ -268,6 +322,146 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.Eagerly,
             initialValue = LyricsUiState(),
         )
+
+    /** Lyrics offset for the current song in ms (positive = lyrics appear later). */
+    val currentLyricsOffsetMs: StateFlow<Long> = combine(
+        playbackState.map { it.currentSong?.id }.distinctUntilChanged(),
+        songOverrides,
+    ) { songId, overrides ->
+        songId?.let { overrides[it]?.lyricsOffsetMs } ?: 0L
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = 0L,
+    )
+
+    val lyricsState: StateFlow<LyricsUiState> = combine(rawLyricsState, currentLyricsOffsetMs) { raw, offset ->
+        if (offset == 0L || raw.syncedLines.isEmpty()) {
+            raw
+        } else {
+            raw.copy(
+                syncedLines = raw.syncedLines.map { line ->
+                    line.copy(timestampMs = (line.timestampMs + offset).coerceAtLeast(0L))
+                },
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = LyricsUiState(),
+    )
+
+    fun setLyricsOffset(offsetMs: Long) {
+        val songId = playbackState.value.currentSong?.id ?: return
+        viewModelScope.launch { extrasRepository.setLyricsOffset(songId, offsetMs) }
+    }
+
+    private val _lyricsCandidates = MutableStateFlow<LyricsSearchState>(LyricsSearchState())
+    val lyricsCandidates: StateFlow<LyricsSearchState> = _lyricsCandidates.asStateFlow()
+
+    fun searchLyrics(query: String) {
+        _lyricsCandidates.value = LyricsSearchState(query = query, isLoading = true)
+        viewModelScope.launch {
+            val results = extrasRepository.searchLyricsCandidates(query)
+            _lyricsCandidates.value = LyricsSearchState(query = query, results = results, searched = true)
+        }
+    }
+
+    fun chooseLyrics(candidate: LrcLibTrackDto) {
+        val songId = playbackState.value.currentSong?.id ?: return
+        viewModelScope.launch {
+            extrasRepository.chooseLyrics(songId, candidate)
+            lyricsReloadTick.value += 1
+        }
+    }
+
+    // ---------- Tag editor ----------
+
+    fun saveTagEdits(
+        songId: String,
+        title: String,
+        artist: String,
+        album: String,
+        discNumber: Int?,
+        trackNumber: Int?,
+    ) {
+        viewModelScope.launch {
+            extrasRepository.saveTagEdits(songId, title, artist, album, discNumber, trackNumber)
+            toast("Song info saved")
+        }
+    }
+
+    // ---------- Online covers ----------
+
+    val fetchOnlineCovers: StateFlow<Boolean> = preferencesRepository.fetchOnlineCoversFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = true,
+        )
+
+    val onlineArtwork: StateFlow<Map<String, String>> = extrasRepository.onlineArtworkFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap(),
+        )
+
+    fun setFetchOnlineCovers(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.saveFetchOnlineCovers(enabled) }
+    }
+
+    /** Called by artwork views when a song has no embedded cover. */
+    fun requestOnlineArtwork(song: Song) {
+        if (song.isSample || !fetchOnlineCovers.value) return
+        viewModelScope.launch { extrasRepository.fetchOnlineArtwork(song) }
+    }
+
+    // ---------- Playlists (.m3u) and backup ----------
+
+    fun exportPlaylist(uri: Uri, playlist: Playlist) {
+        viewModelScope.launch {
+            val songs = resolvePlaylistSongs(playlist, allSongs.value)
+            runCatching { extrasRepository.exportPlaylistM3u(uri, playlist.name, songs) }
+                .onSuccess { toast("Playlist exported") }
+                .onFailure { toast("Could not export playlist") }
+        }
+    }
+
+    fun importPlaylist(uri: Uri) {
+        viewModelScope.launch {
+            val count = runCatching { extrasRepository.importPlaylistM3u(uri, allSongs.value) }.getOrDefault(0)
+            toast(if (count > 0) "Imported $count songs" else "No matching songs found in that file")
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { extrasRepository.exportBackup(uri, favoriteIds.value, playlists.value) }
+                .onSuccess { toast("Backup saved") }
+                .onFailure { toast("Could not save backup") }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            val ok = runCatching { extrasRepository.importBackup(uri) }.getOrDefault(false)
+            toast(if (ok) "Backup restored" else "That file is not a Resonance backup")
+        }
+    }
+
+    // ---------- Crash log ----------
+
+    fun readCrashLog(): String? = CrashLogger.read(getApplication<Application>())
+
+    fun clearCrashLog() {
+        CrashLogger.clear(getApplication<Application>())
+        toast("Crash log cleared")
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_SHORT).show()
+    }
 
     init {
         playbackController.connect()

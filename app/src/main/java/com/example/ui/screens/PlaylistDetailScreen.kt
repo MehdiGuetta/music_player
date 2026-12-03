@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.rounded.IosShare
+import com.example.ui.LocalExportPlaylist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -143,6 +145,17 @@ fun PlaylistDetailScreen(
                                 showRenameDialog = true
                             },
                         )
+                        val exportPlaylist = LocalExportPlaylist.current
+                        if (exportPlaylist != null) {
+                            DropdownMenuItem(
+                                text = { Text("Export as .m3u") },
+                                leadingIcon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    exportPlaylist(playlist)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Delete playlist") },
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },

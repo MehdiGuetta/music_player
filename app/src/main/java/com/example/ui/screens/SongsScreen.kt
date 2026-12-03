@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.lazy.LazyRow
 import com.example.ui.theme.OnLavenderCard
 import com.example.ui.theme.LavenderCard
 import com.example.ui.components.glassCircle
@@ -134,7 +139,25 @@ fun SongsScreen(
     onAddToPlaylist: (Song) -> Unit,
     modifier: Modifier = Modifier,
     onPlayMostPlayed: (() -> Unit)? = null,
+    onOpenMoreSettings: (() -> Unit)? = null,
 ) {
+    var selectedFilter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
+    var selectedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    val folderGroups = remember(songs) { groupSongsByFolder(songs) }
+    val genreGroups = remember(songs) { songs.groupBy { it.genre ?: "Unknown genre" }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value } }
+    val visibleSongs: List<Song> = remember(songs, selectedFilter, selectedGroup, mostPlayed, favoriteIds, folderGroups, genreGroups) {
+        when (selectedFilter) {
+            HomeFilter.ALL -> songs
+            HomeFilter.RECENTLY_ADDED -> songs.sortedByDescending { it.dateAddedSec }.take(200)
+            HomeFilter.MOST_PLAYED -> mostPlayed.map { it.song }
+            HomeFilter.FAVORITES -> songs.filter { it.id in favoriteIds }
+            HomeFilter.FOLDERS -> selectedGroup?.let { folderGroups[it] }.orEmpty()
+            HomeFilter.GENRES -> selectedGroup?.let { genreGroups[it] }.orEmpty()
+        }
+    }
+    val showingGroupList = (selectedFilter == HomeFilter.FOLDERS || selectedFilter == HomeFilter.GENRES) &&
+        selectedGroup == null
+
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -371,6 +394,22 @@ fun SongsScreen(
                             },
                             modifier = Modifier.testTag("library_settings_button"),
                         )
+                        if (onOpenMoreSettings != null) {
+                            DropdownMenuItem(
+                                text = { Text("More settings") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onOpenMoreSettings()
+                                },
+                                modifier = Modifier.testTag("more_settings_button"),
+                            )
+                        }
                     }
                 }
             }
@@ -504,6 +543,38 @@ fun SongsScreen(
             }
         }
 
+        // Filter chips: All / Recently added / Most played / Favorites / Folders / Genres
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(HomeFilter.entries.toList(), key = { it.name }) { filter ->
+                val selected = filter == selectedFilter
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        .clickable {
+                            selectedFilter = filter
+                            selectedGroup = null
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                        .testTag("home_filter_${filter.name.lowercase()}"),
+                ) {
+                    Text(
+                        text = filter.label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefreshLibrary,
@@ -598,7 +669,55 @@ fun SongsScreen(
                             bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                         ),
                     ) {
-                        if (searchQuery.isBlank() && mostPlayed.isNotEmpty() && onPlayMostPlayed != null) {
+                        if (selectedGroup != null) {
+                            item(key = "group_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedGroup = null }
+                                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = selectedGroup?.substringAfterLast('/')?.ifBlank { selectedGroup } ?: "",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${visibleSongs.size}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showingGroupList) {
+                            val groups: List<Pair<String, Int>> = if (selectedFilter == HomeFilter.FOLDERS) {
+                                folderGroups.map { it.key to it.value.size }
+                            } else {
+                                genreGroups.map { it.key to it.value.size }
+                            }
+                            items(groups, key = { "group_${it.first}" }) { (name, count) ->
+                                GroupRow(
+                                    name = name,
+                                    count = count,
+                                    isFolder = selectedFilter == HomeFilter.FOLDERS,
+                                    onClick = { selectedGroup = name },
+                                )
+                            }
+                        }
+
+                        if (selectedFilter == HomeFilter.ALL && searchQuery.isBlank() && mostPlayed.isNotEmpty() && onPlayMostPlayed != null) {
                             item(key = "card_on_repeat") {
                                 OnRepeatCard(
                                     songCount = mostPlayed.size,
@@ -608,7 +727,7 @@ fun SongsScreen(
                             }
                         }
 
-                        if (showRecentlyPlayedEntry) {
+                        if (showRecentlyPlayedEntry && selectedFilter == HomeFilter.ALL) {
                             item(key = "entry_recently_played") {
                                 RecentlyPlayedEntryRow(
                                     count = recentlyPlayed.size,
@@ -618,7 +737,7 @@ fun SongsScreen(
                             }
                         }
 
-                        items(songs, key = { it.id }) { song ->
+                        items(if (showingGroupList) emptyList() else visibleSongs, key = { it.id }) { song ->
                             val isActive by remember(song.id) {
                                 derivedStateOf { currentSongIdState.value == song.id }
                             }
@@ -1125,6 +1244,71 @@ fun EmptyLibraryState(
                     Text(actionLabel)
                 }
             }
+        }
+    }
+}
+
+private enum class HomeFilter(val label: String) {
+    ALL("All"),
+    RECENTLY_ADDED("Recently added"),
+    MOST_PLAYED("Most played"),
+    FAVORITES("Favorites"),
+    FOLDERS("Folders"),
+    GENRES("Genres"),
+}
+
+/** Groups songs by the folder they are stored in (e.g. "Music/Ed Sheeran"). */
+private fun groupSongsByFolder(songs: List<Song>): Map<String, List<Song>> {
+    return songs.groupBy { song ->
+        song.relativePath?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+            ?: song.filePath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
+            ?: "Other"
+    }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value }
+}
+
+@Composable
+private fun GroupRow(
+    name: String,
+    count: Int,
+    isFolder: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isFolder) Icons.Rounded.Folder else Icons.Rounded.Category,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name.substringAfterLast('/').ifBlank { name },
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (isFolder) "$name · $count songs" else "$count songs",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

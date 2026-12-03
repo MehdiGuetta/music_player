@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -217,6 +218,23 @@ fun SongRowItem(
                 },
                 modifier = Modifier.testTag("favorite_toggle_${song.id}"),
             )
+            val editSongInfo = LocalEditSongInfo.current
+            if (editSongInfo != null) {
+                DropdownMenuItem(
+                    text = { Text("Edit info") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        editSongInfo(song)
+                    },
+                    modifier = Modifier.testTag("menu_edit_info_${song.id}"),
+                )
+            }
             if (onRemoveFromPlaylist != null) {
                 DropdownMenuItem(
                     text = { Text("Remove from playlist") },

@@ -93,6 +93,8 @@ import com.example.ui.components.AddSongToPlaylistSheet
 import com.example.ui.components.FloatingNavBar
 import com.example.ui.components.FloatingNavItem
 import com.example.ui.components.MiniPlayerBar
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.ArtistDetailScreen
@@ -143,8 +145,10 @@ private data class BottomNavTab(
 )
 
 @Composable
-fun ResonanceApp(
-    viewModel: MusicViewModel = viewModel(),
+internal fun ResonanceAppContent(
+    viewModel: MusicViewModel,
+    onOpenMoreSettings: () -> Unit,
+    onEditSongInfo: (Song) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -171,6 +175,12 @@ fun ResonanceApp(
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val fetchLyricsOnline by viewModel.fetchLyricsOnline.collectAsStateWithLifecycle()
     val lyricsFolderUri by viewModel.lyricsFolderUri.collectAsStateWithLifecycle()
+    val fadeSeconds by viewModel.fadeSeconds.collectAsStateWithLifecycle()
+    val normalizeVolume by viewModel.normalizeVolume.collectAsStateWithLifecycle()
+    val lyricsOffsetMs by viewModel.currentLyricsOffsetMs.collectAsStateWithLifecycle()
+    val lyricsSearchState by viewModel.lyricsCandidates.collectAsStateWithLifecycle()
+    // Content behind the floating bars is blurred through them
+    val hazeState = remember { HazeState() }
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
@@ -460,7 +470,9 @@ fun ResonanceApp(
                         NavHost(
                             navController = navController,
                             startDestination = SongsRoute,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeSource(state = hazeState),
                         ) {
                             composable<SongsRoute> {
                                 val onSongsClick = remember(filteredSongs, viewModel) {
@@ -501,6 +513,7 @@ fun ResonanceApp(
                                     onSongClick = onSongsClick,
                                     onOpenRecentlyPlayed = onOpenRecentlyPlayed,
                                     onPlayAll = onPlayAllSongs,
+                                    onOpenMoreSettings = onOpenMoreSettings,
                                     onPlayMostPlayed = {
                                         viewModel.playQueue(mostPlayedSongs.map { it.song }, shuffle = false)
                                     },
@@ -745,11 +758,14 @@ fun ResonanceApp(
                                             onClick = onOpenNowPlaying,
                                             onTogglePlayPause = viewModel::togglePlayPause,
                                             onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            hazeState = hazeState,
                                         )
                                     }
                                 }
 
                                 FloatingNavBar(
+                                    hazeState = hazeState,
                                     items = tabs.map { tab ->
                                         val selected = isTabSelected(tab.route)
                                         FloatingNavItem(
@@ -779,6 +795,7 @@ fun ResonanceApp(
                                     onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
                                     onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 )
                             }
@@ -820,6 +837,16 @@ fun ResonanceApp(
                     onJumpToQueueIndex = viewModel::jumpToQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
+                    fadeSeconds = fadeSeconds,
+                    normalizeVolume = normalizeVolume,
+                    onFadeSecondsChange = viewModel::setFadeSeconds,
+                    onNormalizeVolumeChange = viewModel::setNormalizeVolume,
+                    lyricsOffsetMs = lyricsOffsetMs,
+                    onLyricsOffsetChange = viewModel::setLyricsOffset,
+                    lyricsSearchState = lyricsSearchState,
+                    onSearchLyrics = viewModel::searchLyrics,
+                    onChooseLyrics = viewModel::chooseLyrics,
+                    onEditSongInfo = onEditSongInfo,
                 )
             }
         }

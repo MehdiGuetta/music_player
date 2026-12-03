@@ -216,6 +216,7 @@ class MusicRepository(
             add(MediaStore.Audio.Media.TRACK)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.DISC_NUMBER)
+                add(MediaStore.Audio.Media.GENRE)
             }
             add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -244,6 +245,11 @@ class MusicRepository(
                 val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val discCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
+                } else {
+                    -1
+                }
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
                 } else {
                     -1
                 }
@@ -293,6 +299,11 @@ class MusicRepository(
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol) else null
+                    val genre = if (genreCol >= 0) {
+                        cursor.getString(genreCol)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
+                    } else {
+                        null
+                    }
 
                     val contentUri = ContentUris.withAppendedId(collection, mediaId)
                     val artworkUri = if (albumId > 0) {
@@ -317,6 +328,7 @@ class MusicRepository(
                             displayName = displayName,
                             trackNumber = trackTag.trackNumber,
                             discNumber = discNumber,
+                            genre = genre,
                         )
                     )
                 }

@@ -59,6 +59,39 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
         val FETCH_LYRICS_ONLINE = booleanPreferencesKey("fetch_lyrics_online")
         val LYRICS_FOLDER_URI = stringPreferencesKey("lyrics_folder_uri")
+        val FADE_SECONDS = intPreferencesKey("fade_seconds")
+        val NORMALIZE_VOLUME = booleanPreferencesKey("normalize_volume")
+        val FETCH_ONLINE_COVERS = booleanPreferencesKey("fetch_online_covers")
+    }
+
+    val fetchOnlineCoversFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.FETCH_ONLINE_COVERS] ?: true
+    }
+
+    suspend fun saveFetchOnlineCovers(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FETCH_ONLINE_COVERS] = enabled
+        }
+    }
+
+    val fadeSecondsFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[Keys.FADE_SECONDS] ?: 0).coerceIn(0, 12)
+    }
+
+    val normalizeVolumeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NORMALIZE_VOLUME] ?: false
+    }
+
+    suspend fun saveFadeSeconds(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FADE_SECONDS] = seconds.coerceIn(0, 12)
+        }
+    }
+
+    suspend fun saveNormalizeVolume(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NORMALIZE_VOLUME] = enabled
+        }
     }
 
     val sortPreferencesFlow: Flow<LibrarySortPreferences> = context.dataStore.data.map { prefs ->

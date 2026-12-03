@@ -21,6 +21,7 @@ data class Song(
     val displayName: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val genre: String? = null,
 )
 
 enum class SortOption(val label: String) {
