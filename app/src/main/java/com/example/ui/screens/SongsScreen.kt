@@ -1,5 +1,16 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.OnLavenderCard
+import com.example.ui.theme.LavenderCard
+import com.example.ui.components.glassCircle
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -122,6 +133,7 @@ fun SongsScreen(
     onAddToQueue: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
     modifier: Modifier = Modifier,
+    onPlayMostPlayed: (() -> Unit)? = null,
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -148,15 +160,23 @@ fun SongsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                val greeting = remember {
+                    when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+                        in 5..11 -> "Good morning"
+                        in 12..17 -> "Good afternoon"
+                        else -> "Good evening"
+                    }
+                }
                 Text(
-                    text = "Songs",
-                    style = MaterialTheme.typography.displaySmall,
+                    text = greeting,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("songs_title"),
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 val subtitleText = buildString {
@@ -171,7 +191,10 @@ fun SongsScreen(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 IconButton(
                     onClick = {
                         if (isSearchExpanded) {
@@ -182,7 +205,8 @@ fun SongsScreen(
                         }
                     },
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
+                        .glassCircle()
                         .testTag("songs_search_toggle_button"),
                 ) {
                     Icon(
@@ -201,7 +225,8 @@ fun SongsScreen(
                     IconButton(
                         onClick = { showSortMenu = true },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(42.dp)
+                            .glassCircle()
                             .testTag("songs_sort_menu_button"),
                     ) {
                         Icon(
@@ -299,7 +324,8 @@ fun SongsScreen(
                     IconButton(
                         onClick = { showOverflowMenu = true },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(42.dp)
+                            .glassCircle()
                             .testTag("songs_overflow_menu_button"),
                     ) {
                         Icon(
@@ -420,44 +446,63 @@ fun SongsScreen(
             }
         }
 
-        // Two plain text buttons on one row under the title: Play and Shuffle
+        // Pill buttons under the header: Play (lime) and Shuffle (glass)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
+            Button(
                 onClick = onPlayAll,
                 enabled = songs.isNotEmpty(),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .weight(1f)
+                    .height(48.dp)
                     .testTag("songs_play_all_button"),
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Play",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
             }
-            TextButton(
+            Button(
                 onClick = onShuffleAll,
                 enabled = songs.isNotEmpty(),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .weight(1f)
+                    .height(48.dp)
                     .testTag("songs_shuffle_all_button"),
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Shuffle",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
             }
         }
-
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -553,6 +598,16 @@ fun SongsScreen(
                             bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                         ),
                     ) {
+                        if (searchQuery.isBlank() && mostPlayed.isNotEmpty() && onPlayMostPlayed != null) {
+                            item(key = "card_on_repeat") {
+                                OnRepeatCard(
+                                    songCount = mostPlayed.size,
+                                    topTitle = mostPlayed.first().song.title,
+                                    onClick = onPlayMostPlayed,
+                                )
+                            }
+                        }
+
                         if (showRecentlyPlayedEntry) {
                             item(key = "entry_recently_played") {
                                 RecentlyPlayedEntryRow(
@@ -601,6 +656,58 @@ fun SongsScreen(
             onClearHistory = onClearHistory,
             onDismiss = { showSettingsSheet = false },
         )
+    }
+}
+
+@Composable
+private fun OnRepeatCard(
+    songCount: Int,
+    topTitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(LavenderCard)
+            .clickable(onClick = onClick)
+            .padding(20.dp)
+            .testTag("on_repeat_card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "On repeat",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = OnLavenderCard,
+            )
+            Text(
+                text = "Your $songCount most played · starting with $topTitle",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnLavenderCard.copy(alpha = 0.7f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(OnLavenderCard),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Play most played",
+                tint = LavenderCard,
+                modifier = Modifier.size(26.dp),
+            )
+        }
     }
 }
 

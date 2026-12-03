@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,21 +13,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,30 +45,32 @@ fun MiniPlayerBar(
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipNext: (() -> Unit)? = null,
 ) {
-    Column(
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .background(MaterialTheme.colorScheme.background)
+            .height(60.dp)
+            .glassSurface(shape)
             .clickable(onClick = onClick)
             .testTag("mini_player_bar"),
     ) {
-        MiniPlayerProgressIndicator(positionStateFlow = positionStateFlow)
-
         Row(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp),
+                .height(60.dp)
+                .padding(start = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AlbumArtwork(
                 song = song,
-                modifier = Modifier.size(40.dp),
-                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape),
+                shape = CircleShape,
                 iconSize = 18.dp,
-                artworkSize = 40.dp,
+                artworkSize = 44.dp,
                 crossfade = false,
             )
 
@@ -79,7 +82,7 @@ fun MiniPlayerBar(
             ) {
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(),
@@ -93,24 +96,50 @@ fun MiniPlayerBar(
                 )
             }
 
-            IconButton(
-                onClick = onTogglePlayPause,
+            if (onSkipNext != null) {
+                IconButton(
+                    onClick = onSkipNext,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("mini_player_next_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next track",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+
+            Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("mini_player_play_pause_button"),
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
+                IconButton(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("mini_player_play_pause_button"),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
         }
 
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
+        MiniPlayerProgressIndicator(
+            positionStateFlow = positionStateFlow,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 28.dp, vertical = 4.dp),
         )
     }
 }
@@ -118,6 +147,7 @@ fun MiniPlayerBar(
 @Composable
 private fun MiniPlayerProgressIndicator(
     positionStateFlow: StateFlow<PlaybackPositionState>,
+    modifier: Modifier = Modifier,
 ) {
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
     val progress = if (positionState.durationMs > 0L) {
@@ -126,12 +156,18 @@ private fun MiniPlayerProgressIndicator(
         0f
     }
 
-    LinearProgressIndicator(
-        progress = { progress },
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .height(1.5.dp),
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.outlineVariant,
-    )
+            .height(2.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress)
+                .height(2.dp)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+    }
 }

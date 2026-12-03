@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +25,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,8 +85,13 @@ fun SongRowItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        if (isActive) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                    )
+                    .defaultMinSize(minHeight = 60.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showTrackNumber) {
@@ -105,7 +112,7 @@ fun SongRowItem(
                     AlbumArtwork(
                         song = song,
                         modifier = Modifier.size(48.dp),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(14.dp),
                         iconSize = 20.dp,
                         artworkSize = 48.dp,
                         crossfade = false,
@@ -120,7 +127,7 @@ fun SongRowItem(
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                         ),
                         color = if (isActive) {
                             MaterialTheme.colorScheme.primary
@@ -142,16 +149,7 @@ fun SongRowItem(
                 }
             }
 
-            if (showDivider) {
-                val dividerStart = 20.dp +
-                    (if (showTrackNumber) 40.dp else 0.dp) +
-                    (if (showArtwork) 62.dp else 0.dp)
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(start = dividerStart, end = 20.dp),
-                )
-            }
+            // Rows are separated by spacing in the modern design; `showDivider` is kept for API compatibility.
         }
 
         DropdownMenu(

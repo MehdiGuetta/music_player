@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import com.example.ui.components.glassCircle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,7 +79,9 @@ fun AlbumDetailScreen(
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .padding(start = 8.dp)
+                        .size(42.dp)
+                        .glassCircle()
                         .testTag("album_detail_back_button"),
                 ) {
                     Icon(
@@ -87,86 +95,13 @@ fun AlbumDetailScreen(
             ),
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AlbumArtwork(
-                    song = album.coverSong,
-                    modifier = Modifier.size(80.dp),
-                    shape = RoundedCornerShape(4.dp),
-                    iconSize = 32.dp,
-                    artworkSize = 80.dp,
-                    crossfade = false,
-                )
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = album.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = album.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${album.songs.size} song${if (album.songs.size == 1) "" else "s"} · ${formatDuration(totalDurationMs)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onPlayAll,
-                    enabled = album.songs.isNotEmpty(),
-                    modifier = Modifier.testTag("album_play_all_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play")
-                }
-                TextButton(
-                    onClick = onShuffleAll,
-                    enabled = album.songs.isNotEmpty(),
-                    modifier = Modifier.testTag("album_shuffle_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Shuffle")
-                }
-            }
-        }
-
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-
         if (album.songs.isEmpty()) {
+            AlbumHeader(
+                album = album,
+                totalDurationMs = totalDurationMs,
+                onPlayAll = onPlayAll,
+                onShuffleAll = onShuffleAll,
+            )
             EmptyLibraryState(
                 icon = Icons.Rounded.Album,
                 title = "No songs in album",
@@ -187,6 +122,15 @@ fun AlbumDetailScreen(
                     bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                 ),
             ) {
+                item(key = "album_header") {
+                    AlbumHeader(
+                        album = album,
+                        totalDurationMs = totalDurationMs,
+                        onPlayAll = onPlayAll,
+                        onShuffleAll = onShuffleAll,
+                    )
+                }
+
                 discGroups.forEachIndexed { groupIndex, discGroup ->
                     if (showDiscHeaders) {
                         item(key = "disc_header_${discGroup.discNumber}") {
@@ -234,39 +178,126 @@ fun AlbumDetailScreen(
 }
 
 @Composable
-private fun DiscSectionHeader(
-    discNumber: Int,
-    isFirst: Boolean,
+private fun AlbumHeader(
+    album: AlbumGroup,
+    totalDurationMs: Long,
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (isFirst) 12.dp else 20.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AlbumArtwork(
+            song = album.coverSong,
+            modifier = Modifier.size(180.dp),
+            shape = RoundedCornerShape(28.dp),
+            iconSize = 56.dp,
+            artworkSize = 360.dp,
+            crossfade = false,
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Text(
+            text = album.name,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = album.artist,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "${album.songs.size} song${if (album.songs.size == 1) "" else "s"} · ${formatDuration(totalDurationMs)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            IconButton(
+                onClick = onShuffleAll,
+                enabled = album.songs.isNotEmpty(),
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .testTag("album_shuffle_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = "Shuffle album",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            IconButton(
+                onClick = onPlayAll,
+                enabled = album.songs.isNotEmpty(),
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .testTag("album_play_all_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play album",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscSectionHeader(
+    discNumber: Int,
+    isFirst: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = if (isFirst) 12.dp else 24.dp, bottom = 8.dp)
             .testTag("album_disc_header_$discNumber"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Album,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Disc $discNumber",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
     }
 }

@@ -53,10 +53,10 @@ import kotlinx.coroutines.flow.StateFlow
 
 private val LyricsLineTextStyle = TextStyle(
     fontFamily = AppFontFamily,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 26.sp,
+    fontWeight = FontWeight.ExtraBold,
+    fontSize = 27.sp,
     lineHeight = 34.sp,
-    letterSpacing = (-0.3).sp,
+    letterSpacing = (-0.4).sp,
 )
 
 @Composable
@@ -175,7 +175,7 @@ private fun SyncedLyricsList(
     }
 
     val activeColor = MaterialTheme.colorScheme.onSurface
-    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
     LazyColumn(
         state = listState,
