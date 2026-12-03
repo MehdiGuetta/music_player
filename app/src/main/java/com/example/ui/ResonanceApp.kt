@@ -34,10 +34,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -59,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -77,6 +82,10 @@ import androidx.navigation.toRoute
 import com.example.data.model.Song
 import com.example.ui.components.AddSongToPlaylistSheet
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.screens.AlbumDetailScreen
+import com.example.ui.screens.AlbumsScreen
+import com.example.ui.screens.ArtistDetailScreen
+import com.example.ui.screens.ArtistsScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PermissionScreen
@@ -89,6 +98,12 @@ import kotlinx.serialization.Serializable
 data object SongsRoute
 
 @Serializable
+data object AlbumsRoute
+
+@Serializable
+data object ArtistsRoute
+
+@Serializable
 data object PlaylistsRoute
 
 @Serializable
@@ -96,6 +111,12 @@ data object FavoritesRoute
 
 @Serializable
 data class PlaylistDetailRoute(val playlistId: Long)
+
+@Serializable
+data class AlbumDetailRoute(val albumKey: String)
+
+@Serializable
+data class ArtistDetailRoute(val artistKey: String)
 
 private data class BottomNavTab(
     val label: String,
@@ -122,6 +143,8 @@ fun ResonanceApp(
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val favoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
@@ -229,6 +252,20 @@ fun ResonanceApp(
                 testTag = "nav_songs",
             ),
             BottomNavTab(
+                label = "Albums",
+                route = AlbumsRoute,
+                selectedIcon = Icons.Filled.Album,
+                unselectedIcon = Icons.Outlined.Album,
+                testTag = "nav_albums",
+            ),
+            BottomNavTab(
+                label = "Artists",
+                route = ArtistsRoute,
+                selectedIcon = Icons.Filled.Person,
+                unselectedIcon = Icons.Outlined.Person,
+                testTag = "nav_artists",
+            ),
+            BottomNavTab(
                 label = "Playlists",
                 route = PlaylistsRoute,
                 selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
@@ -291,6 +328,10 @@ fun ResonanceApp(
                             tabs.forEach { tab ->
                                 val selected = when (tab.route) {
                                     is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true
+                                    is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
+                                        currentDestination?.hasRoute<AlbumDetailRoute>() == true
+                                    is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
+                                        currentDestination?.hasRoute<ArtistDetailRoute>() == true
                                     is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
                                         currentDestination?.hasRoute<PlaylistDetailRoute>() == true
                                     is FavoritesRoute -> currentDestination?.hasRoute<FavoritesRoute>() == true
@@ -305,7 +346,14 @@ fun ResonanceApp(
                                             contentDescription = tab.label,
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                     modifier = Modifier.testTag(tab.testTag),
                                 )
                             }
@@ -330,6 +378,10 @@ fun ResonanceApp(
                         tabs.forEach { tab ->
                             val selected = when (tab.route) {
                                 is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true
+                                is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
+                                    currentDestination?.hasRoute<AlbumDetailRoute>() == true
+                                is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
+                                    currentDestination?.hasRoute<ArtistDetailRoute>() == true
                                 is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
                                     currentDestination?.hasRoute<PlaylistDetailRoute>() == true
                                 is FavoritesRoute -> currentDestination?.hasRoute<FavoritesRoute>() == true
@@ -344,7 +396,14 @@ fun ResonanceApp(
                                         contentDescription = tab.label,
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag),
                             )
                         }
@@ -389,6 +448,78 @@ fun ResonanceApp(
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { song -> songToAddToPlaylist = song },
                             )
+                        }
+
+                        composable<AlbumsRoute> {
+                            AlbumsScreen(
+                                albums = albums,
+                                bottomContentPadding = contentBottomPadding,
+                                onOpenAlbum = { album ->
+                                    navController.navigate(AlbumDetailRoute(album.key))
+                                },
+                            )
+                        }
+
+                        composable<AlbumDetailRoute> { backStackEntry ->
+                            val route = backStackEntry.toRoute<AlbumDetailRoute>()
+                            val album = albums.firstOrNull { it.key == route.albumKey }
+                            if (album == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.popBackStack()
+                                }
+                            } else {
+                                AlbumDetailScreen(
+                                    album = album,
+                                    currentSongId = playbackState.currentSong?.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    favoriteIds = favoriteIds,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlayAll = { viewModel.playQueue(album.songs, shuffle = false) },
+                                    onShuffleAll = { viewModel.playQueue(album.songs, shuffle = true) },
+                                    onSongClick = { song -> viewModel.playSong(song, album.songs) },
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                )
+                            }
+                        }
+
+                        composable<ArtistsRoute> {
+                            ArtistsScreen(
+                                artists = artists,
+                                bottomContentPadding = contentBottomPadding,
+                                onOpenArtist = { artist ->
+                                    navController.navigate(ArtistDetailRoute(artist.key))
+                                },
+                            )
+                        }
+
+                        composable<ArtistDetailRoute> { backStackEntry ->
+                            val route = backStackEntry.toRoute<ArtistDetailRoute>()
+                            val artist = artists.firstOrNull { it.key == route.artistKey }
+                            if (artist == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.popBackStack()
+                                }
+                            } else {
+                                ArtistDetailScreen(
+                                    artist = artist,
+                                    currentSongId = playbackState.currentSong?.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    favoriteIds = favoriteIds,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlayAll = { viewModel.playQueue(artist.songs, shuffle = false) },
+                                    onShuffleAll = { viewModel.playQueue(artist.songs, shuffle = true) },
+                                    onSongClick = { song -> viewModel.playSong(song, artist.songs) },
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                )
+                            }
                         }
 
                         composable<PlaylistsRoute> {

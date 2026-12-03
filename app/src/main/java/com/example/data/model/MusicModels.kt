@@ -34,3 +34,70 @@ data class Playlist(
     val createdAt: Long,
     val songIds: List<String>,
 )
+
+data class AlbumGroup(
+    val key: String,
+    val name: String,
+    val artist: String,
+    val coverSong: Song,
+    val songs: List<Song>,
+)
+
+data class ArtistGroup(
+    val key: String,
+    val name: String,
+    val coverSong: Song,
+    val songs: List<Song>,
+)
+
+fun groupSongsIntoAlbums(songs: List<Song>): List<AlbumGroup> {
+    if (songs.isEmpty()) return emptyList()
+    return songs
+        .groupBy { song ->
+            song.album.trim().ifEmpty { "Unknown Album" }.lowercase()
+        }
+        .map { (key, groupSongs) ->
+            val albumName = groupSongs.first().album.trim().ifEmpty { "Unknown Album" }
+            val distinctArtists = groupSongs
+                .map { it.artist.trim().ifEmpty { "Unknown Artist" } }
+                .distinctBy { it.lowercase() }
+            val displayArtist = if (distinctArtists.size == 1) {
+                distinctArtists.first()
+            } else {
+                "Various Artists"
+            }
+            val coverSong = groupSongs.firstOrNull {
+                it.fallbackDrawableResId != null || it.artworkUri != null
+            } ?: groupSongs.first()
+            AlbumGroup(
+                key = key,
+                name = albumName,
+                artist = displayArtist,
+                coverSong = coverSong,
+                songs = groupSongs.sortedBy { it.title.lowercase() },
+            )
+        }
+        .sortedBy { it.name.lowercase() }
+}
+
+fun groupSongsIntoArtists(songs: List<Song>): List<ArtistGroup> {
+    if (songs.isEmpty()) return emptyList()
+    return songs
+        .groupBy { song ->
+            song.artist.trim().ifEmpty { "Unknown Artist" }.lowercase()
+        }
+        .map { (key, groupSongs) ->
+            val artistName = groupSongs.first().artist.trim().ifEmpty { "Unknown Artist" }
+            val coverSong = groupSongs.firstOrNull {
+                it.fallbackDrawableResId != null || it.artworkUri != null
+            } ?: groupSongs.first()
+            ArtistGroup(
+                key = key,
+                name = artistName,
+                coverSong = coverSong,
+                songs = groupSongs.sortedBy { it.title.lowercase() },
+            )
+        }
+        .sortedBy { it.name.lowercase() }
+}
+

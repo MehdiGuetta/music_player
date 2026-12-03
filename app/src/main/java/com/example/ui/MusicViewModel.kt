@@ -6,9 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.LibrarySortPreferences
 import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
+import com.example.data.model.AlbumGroup
+import com.example.data.model.ArtistGroup
 import com.example.data.model.Playlist
 import com.example.data.model.Song
 import com.example.data.model.SortOption
+import com.example.data.model.groupSongsIntoAlbums
+import com.example.data.model.groupSongsIntoArtists
 import com.example.data.repository.MusicRepository
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
@@ -17,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -93,6 +98,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val playlists: StateFlow<List<Playlist>> = musicRepository.playlistsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val albums: StateFlow<List<AlbumGroup>> = _allSongs
+        .map(::groupSongsIntoAlbums)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val artists: StateFlow<List<ArtistGroup>> = _allSongs
+        .map(::groupSongsIntoArtists)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
