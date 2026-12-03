@@ -187,6 +187,10 @@ fun AlbumDetailScreen(
                     val isRowPlaying by remember(song.id) {
                         derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
                     }
+                    val showRowArtist = remember(song.artist, album.artist) {
+                        val normalizedSongArtist = song.artist.trim().ifEmpty { "Unknown Artist" }
+                        !normalizedSongArtist.equals(album.artist.trim(), ignoreCase = true)
+                    }
                     SongRowItem(
                         song = song,
                         isActive = isActive,
@@ -197,7 +201,9 @@ fun AlbumDetailScreen(
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onAddToPlaylist = onAddToPlaylist,
+                        showArtwork = false,
                         showTrackNumber = true,
+                        showArtist = showRowArtist,
                     )
                 }
             }

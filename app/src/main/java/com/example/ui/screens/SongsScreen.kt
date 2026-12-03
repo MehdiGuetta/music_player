@@ -5,6 +5,11 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,13 +24,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -34,13 +39,14 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicOff
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,14 +60,18 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -114,24 +124,41 @@ fun SongsScreen(
     modifier: Modifier = Modifier,
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) {
+            isSearchExpanded = true
+        }
+    }
+
+    LaunchedEffect(isSearchExpanded) {
+        if (isSearchExpanded) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
     ) {
-        // Minimalist Header
+        // Large title "Songs" + track count + Search, Sort, Overflow icons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Resonance",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "Songs",
+                    style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 val subtitleText = buildString {
                     append("$totalLibraryCount track")
                     if (totalLibraryCount != 1) append("s")
@@ -146,172 +173,284 @@ fun SongsScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = onRefreshLibrary,
+                    onClick = {
+                        if (isSearchExpanded) {
+                            onSearchQueryChange("")
+                            isSearchExpanded = false
+                        } else {
+                            isSearchExpanded = true
+                        }
+                    },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("refresh_library_button"),
+                        .testTag("songs_search_toggle_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Rescan device audio",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { showSettingsSheet = true },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("library_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Library settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
-        }
-
-        // Minimalist inline search field with thin bottom divider
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = "Search songs, artists, albums",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("songs_search_input"),
-                )
-            }
-            if (searchQuery.isNotEmpty()) {
-                IconButton(
-                    onClick = { onSearchQueryChange("") },
-                    modifier = Modifier
-                        .size(32.dp)
-                        .testTag("clear_search_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-
-        // Sort controls + Play / Shuffle row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items(SortOption.entries) { option ->
-                    val selected = sortPreferences.sortOption == option
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                        ),
-                        color = if (selected) {
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = if (isSearchExpanded) "Close search" else "Search songs",
+                        tint = if (isSearchExpanded) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier
-                            .clickable { onSelectSortOption(option) }
-                            .padding(vertical = 8.dp)
-                            .testTag("sort_chip_${option.name.lowercase()}"),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-            }
 
-            IconButton(
-                onClick = onToggleSortDirection,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("sort_direction_button"),
-            ) {
-                Icon(
-                    imageVector = if (sortPreferences.sortAscending) {
-                        Icons.Rounded.ArrowUpward
-                    } else {
-                        Icons.Rounded.ArrowDownward
-                    },
-                    contentDescription = if (sortPreferences.sortAscending) "Sort ascending" else "Sort descending",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                Box {
+                    IconButton(
+                        onClick = { showSortMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("songs_sort_menu_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = "Sort songs",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                    ) {
+                        SortOption.entries.forEach { option ->
+                            val selected = sortPreferences.sortOption == option
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                        ),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = if (sortPreferences.sortAscending) {
+                                                Icons.Rounded.ArrowUpward
+                                            } else {
+                                                Icons.Rounded.ArrowDownward
+                                            },
+                                            contentDescription = if (sortPreferences.sortAscending) {
+                                                "Ascending"
+                                            } else {
+                                                "Descending"
+                                            },
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    onSelectSortOption(option)
+                                    showSortMenu = false
+                                },
+                                modifier = Modifier.testTag("sort_option_${option.name.lowercase()}"),
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (sortPreferences.sortAscending) "Ascending" else "Descending",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = if (sortPreferences.sortAscending) {
+                                        Icons.Rounded.ArrowUpward
+                                    } else {
+                                        Icons.Rounded.ArrowDownward
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            onClick = {
+                                onToggleSortDirection()
+                                showSortMenu = false
+                            },
+                            modifier = Modifier.testTag("sort_direction_button"),
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("songs_overflow_menu_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Library options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rescan library") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onRefreshLibrary()
+                            },
+                            modifier = Modifier.testTag("refresh_library_button"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showSettingsSheet = true
+                            },
+                            modifier = Modifier.testTag("library_settings_button"),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Expandable search field
+        AnimatedVisibility(
+            visible = isSearchExpanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search songs, artists, albums",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                                .testTag("songs_search_input"),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            onSearchQueryChange("")
+                            isSearchExpanded = false
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("clear_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear and close search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }
+        }
 
-            if (songs.isNotEmpty()) {
-                IconButton(
-                    onClick = onPlayAll,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("songs_play_all_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Play all",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onShuffleAll,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("songs_shuffle_all_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle all",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+        // Two plain text buttons on one row under the title: Play and Shuffle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                onClick = onPlayAll,
+                enabled = songs.isNotEmpty(),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("songs_play_all_button"),
+            ) {
+                Text(
+                    text = "Play",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            TextButton(
+                onClick = onShuffleAll,
+                enabled = songs.isNotEmpty(),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("songs_shuffle_all_button"),
+            ) {
+                Text(
+                    text = "Shuffle",
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
 
@@ -346,7 +485,10 @@ fun SongsScreen(
                     }
                 }
                 songs.isEmpty() && searchQuery.isNotBlank() -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = bottomContentPadding,
+                    ) {
                         item {
                             Box(modifier = Modifier.fillParentMaxSize()) {
                                 EmptyLibraryState(
@@ -354,14 +496,20 @@ fun SongsScreen(
                                     title = "No matching tracks",
                                     subtitle = "No songs matched \"$searchQuery\". Try another title or artist.",
                                     actionLabel = "Clear Search",
-                                    onAction = { onSearchQueryChange("") },
+                                    onAction = {
+                                        onSearchQueryChange("")
+                                        isSearchExpanded = false
+                                    },
                                 )
                             }
                         }
                     }
                 }
                 songs.isEmpty() && hiddenShortAudioCount > 0 -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = bottomContentPadding,
+                    ) {
                         item {
                             Box(modifier = Modifier.fillParentMaxSize()) {
                                 EmptyLibraryState(
@@ -376,7 +524,10 @@ fun SongsScreen(
                     }
                 }
                 songs.isEmpty() -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = bottomContentPadding,
+                    ) {
                         item {
                             Box(modifier = Modifier.fillParentMaxSize()) {
                                 EmptyLibraryState(
@@ -754,7 +905,7 @@ private fun LibrarySettingsSheet(
                         color = if (hasPlayHistory) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -775,7 +926,7 @@ private fun LibrarySettingsSheet(
                     tint = if (hasPlayHistory) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
             }
@@ -786,6 +937,7 @@ private fun LibrarySettingsSheet(
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
             containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
             title = { Text("Clear history?") },
             text = {
                 Text("This removes all tracks from Recently played and Most played. Your songs and playlists will remain untouched.")

@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,12 +43,12 @@ fun MiniPlayerBar(
     positionStateFlow: StateFlow<PlaybackPositionState>,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .height(56.dp)
             .background(MaterialTheme.colorScheme.background)
             .clickable(onClick = onClick)
             .testTag("mini_player_bar"),
@@ -58,14 +57,15 @@ fun MiniPlayerBar(
 
         Row(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AlbumArtwork(
                 song = song,
                 modifier = Modifier.size(40.dp),
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(6.dp),
                 iconSize = 18.dp,
                 artworkSize = 40.dp,
                 crossfade = false,
@@ -102,20 +102,6 @@ fun MiniPlayerBar(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-
-            IconButton(
-                onClick = onSkipNext,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("mini_player_next_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next track",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp),
                 )

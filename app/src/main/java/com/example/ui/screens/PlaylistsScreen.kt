@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,7 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -53,10 +56,12 @@ import com.example.ui.components.PlaylistNameDialog
 fun PlaylistsScreen(
     playlists: List<Playlist>,
     allSongs: List<Song>,
+    favoriteCount: Int,
     bottomContentPadding: PaddingValues,
     onCreatePlaylist: (String) -> Unit,
     onRenamePlaylist: (Long, String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -77,11 +82,13 @@ fun PlaylistsScreen(
             Column {
                 Text(
                     text = "Playlists",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+                val totalLists = playlists.size + 1
                 Text(
-                    text = "${playlists.size} playlist${if (playlists.size == 1) "" else "s"}",
+                    text = "$totalLists playlist${if (totalLists == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -89,7 +96,9 @@ fun PlaylistsScreen(
 
             TextButton(
                 onClick = { showCreateDialog = true },
-                modifier = Modifier.testTag("create_playlist_button"),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("create_playlist_button"),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -106,24 +115,48 @@ fun PlaylistsScreen(
             color = MaterialTheme.colorScheme.outlineVariant,
         )
 
-        if (playlists.isEmpty()) {
-            EmptyLibraryState(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                title = "Create your first playlist",
-                subtitle = "Group your favorite local tracks into custom mixes.",
-                actionLabel = "Create Playlist",
-                onAction = { showCreateDialog = true },
-            )
-        } else {
-            val onRenameRequested = remember { { playlist: Playlist -> renamingPlaylist = playlist } }
-            val onDeleteRequested = remember { { playlist: Playlist -> deletingPlaylist = playlist } }
+        val onRenameRequested = remember { { playlist: Playlist -> renamingPlaylist = playlist } }
+        val onDeleteRequested = remember { { playlist: Playlist -> deletingPlaylist = playlist } }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
-                ),
-            ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
+            ),
+        ) {
+            item(key = "playlist_favorites") {
+                FavoritesPlaylistRow(
+                    favoriteCount = favoriteCount,
+                    onClick = onOpenFavorites,
+                )
+            }
+
+            if (playlists.isEmpty()) {
+                item(key = "playlists_empty_hint") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "No custom playlists yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Group your local tracks into custom mixes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TextButton(onClick = { showCreateDialog = true }) {
+                            Text("Create Playlist")
+                        }
+                    }
+                }
+            } else {
                 items(playlists, key = { it.id }) { playlist ->
                     val coverSong = playlist.songIds.firstNotNullOfOrNull { songsById[it] }
                     PlaylistRowItem(
@@ -176,6 +209,74 @@ fun PlaylistsScreen(
 }
 
 @Composable
+private fun FavoritesPlaylistRow(
+    favoriteCount: Int,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("playlists_favorites_item"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Favorites",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$favoriteCount liked track${if (favoriteCount == 1) "" else "s"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open Favorites",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(start = 82.dp, end = 20.dp),
+        )
+    }
+}
+
+@Composable
 private fun PlaylistRowItem(
     playlist: Playlist,
     coverSong: Song?,
@@ -200,16 +301,16 @@ private fun PlaylistRowItem(
             if (coverSong != null) {
                 AlbumArtwork(
                     song = coverSong,
-                    modifier = Modifier.size(44.dp),
-                    shape = RoundedCornerShape(4.dp),
-                    artworkSize = 44.dp,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    artworkSize = 48.dp,
                     crossfade = false,
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -217,7 +318,7 @@ private fun PlaylistRowItem(
                         imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -260,6 +361,8 @@ private fun PlaylistRowItem(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     DropdownMenuItem(
                         text = { Text("Rename") },
@@ -284,7 +387,7 @@ private fun PlaylistRowItem(
         HorizontalDivider(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(start = 78.dp, end = 20.dp),
+            modifier = Modifier.padding(start = 82.dp, end = 20.dp),
         )
     }
 }

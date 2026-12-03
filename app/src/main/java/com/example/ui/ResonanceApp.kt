@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,22 +25,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +62,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -264,7 +263,7 @@ fun ResonanceApp(
                 }
                 context.startActivity(intent)
             },
-            modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
         return
     }
@@ -303,13 +302,6 @@ fun ResonanceApp(
                 unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
                 testTag = "nav_playlists",
             ),
-            BottomNavTab(
-                label = "Favorites",
-                route = FavoritesRoute,
-                selectedIcon = Icons.Filled.Favorite,
-                unselectedIcon = Icons.Outlined.FavoriteBorder,
-                testTag = "nav_favorites",
-            ),
         )
     }
 
@@ -336,6 +328,9 @@ fun ResonanceApp(
     val onNavigateBack = remember(navController) { { navController.popBackStack(); Unit } }
     val onOpenRecentlyPlayed = remember(navController) {
         { navController.navigate(RecentlyPlayedRoute) }
+    }
+    val onOpenFavorites = remember(navController) {
+        { navController.navigate(FavoritesRoute) }
     }
     val onOpenAlbum = remember(navController) {
         { album: AlbumGroup -> navController.navigate(AlbumDetailRoute(album.key)) }
@@ -368,13 +363,13 @@ fun ResonanceApp(
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.statusBars,
+            contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useNavigationRail) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding(),
+                            .background(MaterialTheme.colorScheme.background),
                     ) {
                         AnimatedVisibility(
                             visible = playbackState.currentSong != null,
@@ -388,7 +383,6 @@ fun ResonanceApp(
                                     positionStateFlow = viewModel.playbackPositionState,
                                     onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipNext = viewModel::skipNext,
                                 )
                             }
                         }
@@ -403,6 +397,7 @@ fun ResonanceApp(
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.background,
                             tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars,
                         ) {
                             tabs.forEach { tab ->
                                 val selected = when (tab.route) {
@@ -413,13 +408,14 @@ fun ResonanceApp(
                                     is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
                                         currentDestination?.hasRoute<ArtistDetailRoute>() == true
                                     is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
-                                        currentDestination?.hasRoute<PlaylistDetailRoute>() == true
-                                    is FavoritesRoute -> currentDestination?.hasRoute<FavoritesRoute>() == true
+                                        currentDestination?.hasRoute<PlaylistDetailRoute>() == true ||
+                                        currentDestination?.hasRoute<FavoritesRoute>() == true
                                     else -> false
                                 }
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { navigateToTab(tab.route) },
+                                    alwaysShowLabel = false,
                                     colors = navBarItemColors,
                                     icon = {
                                         Icon(
@@ -446,14 +442,14 @@ fun ResonanceApp(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding()),
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
             ) {
                 if (useNavigationRail) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.background,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .navigationBarsPadding(),
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.fillMaxHeight(),
                     ) {
                         Spacer(modifier = Modifier.padding(top = 12.dp))
                         tabs.forEach { tab ->
@@ -465,13 +461,14 @@ fun ResonanceApp(
                                 is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
                                     currentDestination?.hasRoute<ArtistDetailRoute>() == true
                                 is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
-                                    currentDestination?.hasRoute<PlaylistDetailRoute>() == true
-                                is FavoritesRoute -> currentDestination?.hasRoute<FavoritesRoute>() == true
+                                    currentDestination?.hasRoute<PlaylistDetailRoute>() == true ||
+                                    currentDestination?.hasRoute<FavoritesRoute>() == true
                                 else -> false
                             }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
+                                alwaysShowLabel = false,
                                 colors = navRailItemColors,
                                 icon = {
                                     Icon(
@@ -497,281 +494,288 @@ fun ResonanceApp(
                     )
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    val contentBottomPadding = PaddingValues(
-                        bottom = if (useNavigationRail && playbackState.currentSong != null) {
-                            76.dp
-                        } else {
-                            innerPadding.calculateBottomPadding()
-                        },
-                    )
-
-                    NavHost(
-                        navController = navController,
-                        startDestination = SongsRoute,
-                        modifier = Modifier.fillMaxSize(),
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                     ) {
-                        composable<SongsRoute> {
-                            val onSongsClick = remember(filteredSongs, viewModel) {
-                                { song: Song -> viewModel.playSong(song, filteredSongs) }
-                            }
-                            val onPlayAllSongs = remember(filteredSongs, viewModel) {
-                                { viewModel.playQueue(filteredSongs, shuffle = false) }
-                            }
-                            val onShuffleAllSongs = remember(filteredSongs, viewModel) {
-                                { viewModel.playQueue(filteredSongs, shuffle = true) }
-                            }
-                            SongsScreen(
-                                songs = filteredSongs,
-                                recentlyPlayed = recentlyPlayedSongs,
-                                mostPlayed = mostPlayedSongs,
-                                totalLibraryCount = allSongs.size,
-                                isScanning = isScanning,
-                                isRefreshing = isPullRefreshing,
-                                isUsingSampleTracks = isUsingSampleTracks,
-                                hideShortAudio = hideShortAudio,
-                                hiddenShortAudioCount = hiddenShortAudioCount,
-                                fetchLyricsOnline = fetchLyricsOnline,
-                                lyricsFolderUri = lyricsFolderUri,
-                                searchQuery = searchQuery,
-                                sortPreferences = sortPrefs,
-                                currentSongId = playbackState.currentSong?.id,
-                                isPlaying = playbackState.isPlaying,
-                                favoriteIds = favoriteIds,
-                                bottomContentPadding = contentBottomPadding,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onSelectSortOption = viewModel::selectSortOption,
-                                onToggleSortDirection = viewModel::toggleSortDirection,
-                                onToggleHideShortAudio = viewModel::setHideShortAudio,
-                                onToggleFetchLyricsOnline = viewModel::setFetchLyricsOnline,
-                                onSelectLyricsFolderUri = viewModel::setLyricsFolderUri,
-                                onClearHistory = viewModel::clearPlayHistory,
-                                onRefreshLibrary = onRefreshLibrary,
-                                onSongClick = onSongsClick,
-                                onOpenRecentlyPlayed = onOpenRecentlyPlayed,
-                                onPlayAll = onPlayAllSongs,
-                                onShuffleAll = onShuffleAllSongs,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onPlayNext = viewModel::playNext,
-                                onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = onAddToPlaylistRequest,
-                            )
-                        }
+                        val contentBottomPadding = PaddingValues(0.dp)
 
-                        composable<RecentlyPlayedRoute> {
-                            RecentlyPlayedScreen(
-                                recentlyPlayed = recentlyPlayedSongs,
-                                mostPlayed = mostPlayedSongs,
-                                currentSongId = playbackState.currentSong?.id,
-                                isPlaying = playbackState.isPlaying,
-                                favoriteIds = favoriteIds,
-                                bottomContentPadding = contentBottomPadding,
-                                onBack = onNavigateBack,
-                                onSongClick = onHistorySongClick,
-                                onPlayAll = viewModel::playQueue,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onPlayNext = viewModel::playNext,
-                                onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = onAddToPlaylistRequest,
-                                onClearHistory = viewModel::clearPlayHistory,
-                            )
-                        }
-
-                        composable<AlbumsRoute> {
-                            AlbumsScreen(
-                                albums = albums,
-                                bottomContentPadding = contentBottomPadding,
-                                onOpenAlbum = onOpenAlbum,
-                            )
-                        }
-
-                        composable<AlbumDetailRoute> { backStackEntry ->
-                            val route = backStackEntry.toRoute<AlbumDetailRoute>()
-                            val album = albums.firstOrNull { it.key == route.albumKey }
-                            if (album == null) {
-                                LaunchedEffect(Unit) {
-                                    navController.popBackStack()
+                        NavHost(
+                            navController = navController,
+                            startDestination = SongsRoute,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            composable<SongsRoute> {
+                                val onSongsClick = remember(filteredSongs, viewModel) {
+                                    { song: Song -> viewModel.playSong(song, filteredSongs) }
                                 }
-                            } else {
-                                val onAlbumPlayAll = remember(album.songs, viewModel) {
-                                    { viewModel.playQueue(album.songs, shuffle = false) }
+                                val onPlayAllSongs = remember(filteredSongs, viewModel) {
+                                    { viewModel.playQueue(filteredSongs, shuffle = false) }
                                 }
-                                val onAlbumShuffleAll = remember(album.songs, viewModel) {
-                                    { viewModel.playQueue(album.songs, shuffle = true) }
+                                val onShuffleAllSongs = remember(filteredSongs, viewModel) {
+                                    { viewModel.playQueue(filteredSongs, shuffle = true) }
                                 }
-                                val onAlbumSongClick = remember(album.songs, viewModel) {
-                                    { song: Song -> viewModel.playSong(song, album.songs) }
-                                }
-                                AlbumDetailScreen(
-                                    album = album,
+                                SongsScreen(
+                                    songs = filteredSongs,
+                                    recentlyPlayed = recentlyPlayedSongs,
+                                    mostPlayed = mostPlayedSongs,
+                                    totalLibraryCount = allSongs.size,
+                                    isScanning = isScanning,
+                                    isRefreshing = isPullRefreshing,
+                                    isUsingSampleTracks = isUsingSampleTracks,
+                                    hideShortAudio = hideShortAudio,
+                                    hiddenShortAudioCount = hiddenShortAudioCount,
+                                    fetchLyricsOnline = fetchLyricsOnline,
+                                    lyricsFolderUri = lyricsFolderUri,
+                                    searchQuery = searchQuery,
+                                    sortPreferences = sortPrefs,
                                     currentSongId = playbackState.currentSong?.id,
                                     isPlaying = playbackState.isPlaying,
                                     favoriteIds = favoriteIds,
                                     bottomContentPadding = contentBottomPadding,
-                                    onBack = onNavigateBack,
-                                    onPlayAll = onAlbumPlayAll,
-                                    onShuffleAll = onAlbumShuffleAll,
-                                    onSongClick = onAlbumSongClick,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onSelectSortOption = viewModel::selectSortOption,
+                                    onToggleSortDirection = viewModel::toggleSortDirection,
+                                    onToggleHideShortAudio = viewModel::setHideShortAudio,
+                                    onToggleFetchLyricsOnline = viewModel::setFetchLyricsOnline,
+                                    onSelectLyricsFolderUri = viewModel::setLyricsFolderUri,
+                                    onClearHistory = viewModel::clearPlayHistory,
+                                    onRefreshLibrary = onRefreshLibrary,
+                                    onSongClick = onSongsClick,
+                                    onOpenRecentlyPlayed = onOpenRecentlyPlayed,
+                                    onPlayAll = onPlayAllSongs,
+                                    onShuffleAll = onShuffleAllSongs,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onAddToPlaylist = onAddToPlaylistRequest,
                                 )
                             }
-                        }
 
-                        composable<ArtistsRoute> {
-                            ArtistsScreen(
-                                artists = artists,
-                                bottomContentPadding = contentBottomPadding,
-                                onOpenArtist = onOpenArtist,
-                            )
-                        }
-
-                        composable<ArtistDetailRoute> { backStackEntry ->
-                            val route = backStackEntry.toRoute<ArtistDetailRoute>()
-                            val artist = artists.firstOrNull { it.key == route.artistKey }
-                            if (artist == null) {
-                                LaunchedEffect(Unit) {
-                                    navController.popBackStack()
-                                }
-                            } else {
-                                val onArtistPlayAll = remember(artist.songs, viewModel) {
-                                    { viewModel.playQueue(artist.songs, shuffle = false) }
-                                }
-                                val onArtistShuffleAll = remember(artist.songs, viewModel) {
-                                    { viewModel.playQueue(artist.songs, shuffle = true) }
-                                }
-                                val onArtistSongClick = remember(artist.songs, viewModel) {
-                                    { song: Song -> viewModel.playSong(song, artist.songs) }
-                                }
-                                ArtistDetailScreen(
-                                    artist = artist,
+                            composable<RecentlyPlayedRoute> {
+                                RecentlyPlayedScreen(
+                                    recentlyPlayed = recentlyPlayedSongs,
+                                    mostPlayed = mostPlayedSongs,
                                     currentSongId = playbackState.currentSong?.id,
                                     isPlaying = playbackState.isPlaying,
                                     favoriteIds = favoriteIds,
                                     bottomContentPadding = contentBottomPadding,
                                     onBack = onNavigateBack,
-                                    onPlayAll = onArtistPlayAll,
-                                    onShuffleAll = onArtistShuffleAll,
-                                    onSongClick = onArtistSongClick,
+                                    onSongClick = onHistorySongClick,
+                                    onPlayAll = viewModel::playQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onAddToPlaylist = onAddToPlaylistRequest,
+                                    onClearHistory = viewModel::clearPlayHistory,
                                 )
                             }
-                        }
 
-                        composable<PlaylistsRoute> {
-                            PlaylistsScreen(
-                                playlists = playlists,
-                                allSongs = allSongs,
-                                bottomContentPadding = contentBottomPadding,
-                                onCreatePlaylist = onCreatePlaylist,
-                                onRenamePlaylist = viewModel::renamePlaylist,
-                                onDeletePlaylist = viewModel::deletePlaylist,
-                                onOpenPlaylist = onOpenPlaylist,
-                            )
-                        }
+                            composable<AlbumsRoute> {
+                                AlbumsScreen(
+                                    albums = albums,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onOpenAlbum = onOpenAlbum,
+                                )
+                            }
 
-                        composable<PlaylistDetailRoute> { backStackEntry ->
-                            val route = backStackEntry.toRoute<PlaylistDetailRoute>()
-                            val playlist = playlists.firstOrNull { it.id == route.playlistId }
-                            if (playlist == null) {
-                                LaunchedEffect(Unit) {
-                                    navController.popBackStack()
-                                }
-                            } else {
-                                val playlistSongs = remember(playlist, allSongs) {
-                                    viewModel.resolvePlaylistSongs(playlist, allSongs)
-                                }
-                                val onPlaylistPlayAll = remember(playlistSongs, viewModel) {
-                                    { viewModel.playQueue(playlistSongs, shuffle = false) }
-                                }
-                                val onPlaylistShuffleAll = remember(playlistSongs, viewModel) {
-                                    { viewModel.playQueue(playlistSongs, shuffle = true) }
-                                }
-                                val onPlaylistSongClick = remember(playlistSongs, viewModel) {
-                                    { song: Song -> viewModel.playSong(song, playlistSongs) }
-                                }
-                                val onAddSongsToPlaylist = remember(playlist.id, viewModel) {
-                                    { songIds: List<String> ->
-                                        viewModel.addSongsToPlaylist(playlist.id, songIds)
-                                    }
-                                }
-                                val onRemoveSongFromPlaylist = remember(playlist.id, viewModel) {
-                                    { songId: String ->
-                                        viewModel.removeSongFromPlaylist(playlist.id, songId)
-                                    }
-                                }
-                                val onRenameThisPlaylist = remember(playlist.id, viewModel) {
-                                    { newName: String ->
-                                        viewModel.renamePlaylist(playlist.id, newName)
-                                    }
-                                }
-                                val onDeleteThisPlaylist = remember(playlist.id, viewModel, navController) {
-                                    {
-                                        viewModel.deletePlaylist(playlist.id)
+                            composable<AlbumDetailRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<AlbumDetailRoute>()
+                                val album = albums.firstOrNull { it.key == route.albumKey }
+                                if (album == null) {
+                                    LaunchedEffect(Unit) {
                                         navController.popBackStack()
-                                        Unit
                                     }
+                                } else {
+                                    val onAlbumPlayAll = remember(album.songs, viewModel) {
+                                        { viewModel.playQueue(album.songs, shuffle = false) }
+                                    }
+                                    val onAlbumShuffleAll = remember(album.songs, viewModel) {
+                                        { viewModel.playQueue(album.songs, shuffle = true) }
+                                    }
+                                    val onAlbumSongClick = remember(album.songs, viewModel) {
+                                        { song: Song -> viewModel.playSong(song, album.songs) }
+                                    }
+                                    AlbumDetailScreen(
+                                        album = album,
+                                        currentSongId = playbackState.currentSong?.id,
+                                        isPlaying = playbackState.isPlaying,
+                                        favoriteIds = favoriteIds,
+                                        bottomContentPadding = contentBottomPadding,
+                                        onBack = onNavigateBack,
+                                        onPlayAll = onAlbumPlayAll,
+                                        onShuffleAll = onAlbumShuffleAll,
+                                        onSongClick = onAlbumSongClick,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onPlayNext = viewModel::playNext,
+                                        onAddToQueue = viewModel::addToQueue,
+                                        onAddToPlaylist = onAddToPlaylistRequest,
+                                    )
                                 }
-                                PlaylistDetailScreen(
-                                    playlist = playlist,
-                                    playlistSongs = playlistSongs,
-                                    allLibrarySongs = allSongs,
-                                    currentSongId = playbackState.currentSong?.id,
-                                    isPlaying = playbackState.isPlaying,
-                                    favoriteIds = favoriteIds,
+                            }
+
+                            composable<ArtistsRoute> {
+                                ArtistsScreen(
+                                    artists = artists,
                                     bottomContentPadding = contentBottomPadding,
-                                    onBack = onNavigateBack,
-                                    onPlayAll = onPlaylistPlayAll,
-                                    onShuffleAll = onPlaylistShuffleAll,
-                                    onSongClick = onPlaylistSongClick,
-                                    onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddSongs = onAddSongsToPlaylist,
-                                    onRemoveSong = onRemoveSongFromPlaylist,
-                                    onPlayNext = viewModel::playNext,
-                                    onAddToQueue = viewModel::addToQueue,
-                                    onAddToOtherPlaylist = onAddToPlaylistRequest,
-                                    onRenamePlaylist = onRenameThisPlaylist,
-                                    onDeletePlaylist = onDeleteThisPlaylist,
+                                    onOpenArtist = onOpenArtist,
                                 )
                             }
-                        }
 
-                        composable<FavoritesRoute> {
-                            val onFavoriteSongClick = remember(favoriteSongs, viewModel) {
-                                { song: Song -> viewModel.playSong(song, favoriteSongs) }
+                            composable<ArtistDetailRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<ArtistDetailRoute>()
+                                val artist = artists.firstOrNull { it.key == route.artistKey }
+                                if (artist == null) {
+                                    LaunchedEffect(Unit) {
+                                        navController.popBackStack()
+                                    }
+                                } else {
+                                    val onArtistPlayAll = remember(artist.songs, viewModel) {
+                                        { viewModel.playQueue(artist.songs, shuffle = false) }
+                                    }
+                                    val onArtistShuffleAll = remember(artist.songs, viewModel) {
+                                        { viewModel.playQueue(artist.songs, shuffle = true) }
+                                    }
+                                    val onArtistSongClick = remember(artist.songs, viewModel) {
+                                        { song: Song -> viewModel.playSong(song, artist.songs) }
+                                    }
+                                    ArtistDetailScreen(
+                                        artist = artist,
+                                        currentSongId = playbackState.currentSong?.id,
+                                        isPlaying = playbackState.isPlaying,
+                                        favoriteIds = favoriteIds,
+                                        bottomContentPadding = contentBottomPadding,
+                                        onBack = onNavigateBack,
+                                        onPlayAll = onArtistPlayAll,
+                                        onShuffleAll = onArtistShuffleAll,
+                                        onSongClick = onArtistSongClick,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onPlayNext = viewModel::playNext,
+                                        onAddToQueue = viewModel::addToQueue,
+                                        onAddToPlaylist = onAddToPlaylistRequest,
+                                    )
+                                }
                             }
-                            val onFavoritePlayAll = remember(favoriteSongs, viewModel) {
-                                { viewModel.playQueue(favoriteSongs, shuffle = false) }
+
+                            composable<PlaylistsRoute> {
+                                PlaylistsScreen(
+                                    playlists = playlists,
+                                    allSongs = allSongs,
+                                    favoriteCount = favoriteSongs.size,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onCreatePlaylist = onCreatePlaylist,
+                                    onRenamePlaylist = viewModel::renamePlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onOpenFavorites = onOpenFavorites,
+                                    onOpenPlaylist = onOpenPlaylist,
+                                )
                             }
-                            val onFavoriteShuffleAll = remember(favoriteSongs, viewModel) {
-                                { viewModel.playQueue(favoriteSongs, shuffle = true) }
+
+                            composable<PlaylistDetailRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<PlaylistDetailRoute>()
+                                val playlist = playlists.firstOrNull { it.id == route.playlistId }
+                                if (playlist == null) {
+                                    LaunchedEffect(Unit) {
+                                        navController.popBackStack()
+                                    }
+                                } else {
+                                    val playlistSongs = remember(playlist, allSongs) {
+                                        viewModel.resolvePlaylistSongs(playlist, allSongs)
+                                    }
+                                    val onPlaylistPlayAll = remember(playlistSongs, viewModel) {
+                                        { viewModel.playQueue(playlistSongs, shuffle = false) }
+                                    }
+                                    val onPlaylistShuffleAll = remember(playlistSongs, viewModel) {
+                                        { viewModel.playQueue(playlistSongs, shuffle = true) }
+                                    }
+                                    val onPlaylistSongClick = remember(playlistSongs, viewModel) {
+                                        { song: Song -> viewModel.playSong(song, playlistSongs) }
+                                    }
+                                    val onAddSongsToPlaylist = remember(playlist.id, viewModel) {
+                                        { songIds: List<String> ->
+                                            viewModel.addSongsToPlaylist(playlist.id, songIds)
+                                        }
+                                    }
+                                    val onRemoveSongFromPlaylist = remember(playlist.id, viewModel) {
+                                        { songId: String ->
+                                            viewModel.removeSongFromPlaylist(playlist.id, songId)
+                                        }
+                                    }
+                                    val onRenameThisPlaylist = remember(playlist.id, viewModel) {
+                                        { newName: String ->
+                                            viewModel.renamePlaylist(playlist.id, newName)
+                                        }
+                                    }
+                                    val onDeleteThisPlaylist = remember(playlist.id, viewModel, navController) {
+                                        {
+                                            viewModel.deletePlaylist(playlist.id)
+                                            navController.popBackStack()
+                                            Unit
+                                        }
+                                    }
+                                    PlaylistDetailScreen(
+                                        playlist = playlist,
+                                        playlistSongs = playlistSongs,
+                                        allLibrarySongs = allSongs,
+                                        currentSongId = playbackState.currentSong?.id,
+                                        isPlaying = playbackState.isPlaying,
+                                        favoriteIds = favoriteIds,
+                                        bottomContentPadding = contentBottomPadding,
+                                        onBack = onNavigateBack,
+                                        onPlayAll = onPlaylistPlayAll,
+                                        onShuffleAll = onPlaylistShuffleAll,
+                                        onSongClick = onPlaylistSongClick,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onAddSongs = onAddSongsToPlaylist,
+                                        onRemoveSong = onRemoveSongFromPlaylist,
+                                        onPlayNext = viewModel::playNext,
+                                        onAddToQueue = viewModel::addToQueue,
+                                        onAddToOtherPlaylist = onAddToPlaylistRequest,
+                                        onRenamePlaylist = onRenameThisPlaylist,
+                                        onDeletePlaylist = onDeleteThisPlaylist,
+                                    )
+                                }
                             }
-                            FavoritesScreen(
-                                favoriteSongs = favoriteSongs,
-                                currentSongId = playbackState.currentSong?.id,
-                                isPlaying = playbackState.isPlaying,
-                                bottomContentPadding = contentBottomPadding,
-                                onSongClick = onFavoriteSongClick,
-                                onPlayAll = onFavoritePlayAll,
-                                onShuffleAll = onFavoriteShuffleAll,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onPlayNext = viewModel::playNext,
-                                onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = onAddToPlaylistRequest,
-                            )
+
+                            composable<FavoritesRoute> {
+                                val onFavoriteSongClick = remember(favoriteSongs, viewModel) {
+                                    { song: Song -> viewModel.playSong(song, favoriteSongs) }
+                                }
+                                val onFavoritePlayAll = remember(favoriteSongs, viewModel) {
+                                    { viewModel.playQueue(favoriteSongs, shuffle = false) }
+                                }
+                                val onFavoriteShuffleAll = remember(favoriteSongs, viewModel) {
+                                    { viewModel.playQueue(favoriteSongs, shuffle = true) }
+                                }
+                                FavoritesScreen(
+                                    favoriteSongs = favoriteSongs,
+                                    currentSongId = playbackState.currentSong?.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = onNavigateBack,
+                                    onSongClick = onFavoriteSongClick,
+                                    onPlayAll = onFavoritePlayAll,
+                                    onShuffleAll = onFavoriteShuffleAll,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onAddToPlaylist = onAddToPlaylistRequest,
+                                )
+                            }
                         }
                     }
 
-                    if (useNavigationRail && playbackState.currentSong != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding(),
+                    if (useNavigationRail) {
+                        AnimatedVisibility(
+                            visible = playbackState.currentSong != null,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut(),
                         ) {
                             playbackState.currentSong?.let { activeSong ->
                                 MiniPlayerBar(
@@ -780,7 +784,6 @@ fun ResonanceApp(
                                     positionStateFlow = viewModel.playbackPositionState,
                                     onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipNext = viewModel::skipNext,
                                 )
                             }
                         }

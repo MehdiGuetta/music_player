@@ -43,7 +43,7 @@ fun AlbumsScreen(
         ) {
             Text(
                 text = "Albums",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(

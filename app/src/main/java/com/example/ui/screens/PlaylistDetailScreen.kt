@@ -132,6 +132,8 @@ fun PlaylistDetailScreen(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         DropdownMenuItem(
                             text = { Text("Rename playlist") },

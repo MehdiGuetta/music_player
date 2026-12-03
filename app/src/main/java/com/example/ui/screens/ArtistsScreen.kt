@@ -46,7 +46,7 @@ fun ArtistsScreen(
         ) {
             Text(
                 text = "Artists",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -104,10 +104,10 @@ private fun ArtistRowItem(
         ) {
             AlbumArtwork(
                 song = artist.coverSong,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 iconSize = 20.dp,
-                artworkSize = 44.dp,
+                artworkSize = 48.dp,
                 crossfade = false,
             )
 
@@ -142,7 +142,7 @@ private fun ArtistRowItem(
         HorizontalDivider(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(start = 78.dp, end = 20.dp),
+            modifier = Modifier.padding(start = 82.dp, end = 20.dp),
         )
     }
 }

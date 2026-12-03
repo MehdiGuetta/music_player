@@ -57,6 +57,7 @@ fun PlaylistNameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
         title = { Text(text = title, style = MaterialTheme.typography.titleLarge) },
         text = {
             OutlinedTextField(
@@ -96,6 +97,7 @@ fun DeletePlaylistDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
         title = { Text("Delete playlist?") },
         text = {
             Text("Remove \"$playlistName\"? Your audio files will remain untouched.")
