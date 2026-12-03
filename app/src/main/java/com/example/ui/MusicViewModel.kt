@@ -9,18 +9,26 @@ import com.example.data.local.ResonanceDatabase
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.Playlist
+import com.example.data.model.SHORT_AUDIO_DURATION_MS
 import com.example.data.model.Song
 import com.example.data.model.SortOption
+import com.example.data.model.filterShortAudioSongs
 import com.example.data.model.groupSongsIntoAlbums
 import com.example.data.model.groupSongsIntoArtists
 import com.example.data.repository.MusicRepository
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,11 +46,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
+    private val _isPullRefreshing = MutableStateFlow(false)
+    val isPullRefreshing: StateFlow<Boolean> = _isPullRefreshing.asStateFlow()
+
     private val _isUsingSampleTracks = MutableStateFlow(false)
     val isUsingSampleTracks: StateFlow<Boolean> = _isUsingSampleTracks.asStateFlow()
 
-    private val _allSongs = MutableStateFlow<List<Song>>(emptyList())
-    val allSongs: StateFlow<List<Song>> = _allSongs.asStateFlow()
+    private val _scannedSongs = MutableStateFlow<List<Song>>(emptyList())
+
+    val hideShortAudio: StateFlow<Boolean> = preferencesRepository.hideShortAudioFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = true,
+        )
+
+    val allSongs: StateFlow<List<Song>> = combine(_scannedSongs, hideShortAudio) { songs, hideShort ->
+        filterShortAudioSongs(songs, hideShort)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val hiddenShortAudioCount: StateFlow<Int> = combine(_scannedSongs, hideShortAudio) { songs, hideShort ->
+        if (!hideShort) 0 else songs.count { !it.isSample && it.durationMs < SHORT_AUDIO_DURATION_MS }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = 0,
+    )
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -55,7 +88,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     val filteredSongs: StateFlow<List<Song>> = combine(
-        _allSongs,
+        allSongs,
         _searchQuery,
         sortPreferences,
     ) { songs, query, sortPrefs ->
@@ -88,7 +121,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptySet(),
         )
 
-    val favoriteSongs: StateFlow<List<Song>> = combine(_allSongs, favoriteIds) { songs, favIds ->
+    val favoriteSongs: StateFlow<List<Song>> = combine(allSongs, favoriteIds) { songs, favIds ->
         val byId = songs.associateBy { it.id }
         favIds.mapNotNull { byId[it] }
     }.stateIn(
@@ -104,7 +137,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList(),
         )
 
-    val albums: StateFlow<List<AlbumGroup>> = _allSongs
+    val albums: StateFlow<List<AlbumGroup>> = allSongs
         .map(::groupSongsIntoAlbums)
         .stateIn(
             scope = viewModelScope,
@@ -112,7 +145,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList(),
         )
 
-    val artists: StateFlow<List<ArtistGroup>> = _allSongs
+    val artists: StateFlow<List<ArtistGroup>> = allSongs
         .map(::groupSongsIntoArtists)
         .stateIn(
             scope = viewModelScope,
@@ -124,24 +157,65 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         playbackController.connect()
+        observeLibrarySync()
+    }
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    private fun observeLibrarySync() {
+        viewModelScope.launch {
+            allSongs.collect { songs ->
+                playbackController.updateLibrarySongs(songs)
+            }
+        }
+        viewModelScope.launch {
+            hasAudioPermission
+                .flatMapLatest { granted ->
+                    if (granted) {
+                        musicRepository.observeMediaStoreAudioChanges()
+                            .debounce(500L)
+                    } else {
+                        emptyFlow()
+                    }
+                }
+                .collect {
+                    refreshLibrary(userInitiated = false)
+                }
+        }
     }
 
     fun onAudioPermissionStatusChanged(granted: Boolean) {
         val previouslyGranted = _hasAudioPermission.value
         _hasAudioPermission.value = granted
-        if (granted && (!previouslyGranted || _allSongs.value.isEmpty())) {
-            refreshLibrary()
+        if (granted && (!previouslyGranted || _scannedSongs.value.isEmpty())) {
+            refreshLibrary(userInitiated = false)
         }
     }
 
-    fun refreshLibrary() {
+    fun refreshLibrary(userInitiated: Boolean = true) {
         viewModelScope.launch {
             _isScanning.value = true
-            val result = musicRepository.scanLibrary()
-            _allSongs.value = result.songs
-            _isUsingSampleTracks.value = result.isUsingSampleTracks
-            playbackController.updateLibrarySongs(result.songs)
-            _isScanning.value = false
+            if (userInitiated) {
+                _isPullRefreshing.value = true
+            }
+            try {
+                val result = musicRepository.scanLibrary()
+                _scannedSongs.value = result.songs
+                _isUsingSampleTracks.value = result.isUsingSampleTracks
+                if (userInitiated) {
+                    delay(250L)
+                }
+            } finally {
+                _isScanning.value = false
+                if (userInitiated) {
+                    _isPullRefreshing.value = false
+                }
+            }
+        }
+    }
+
+    fun setHideShortAudio(hide: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.saveHideShortAudio(hide)
         }
     }
 

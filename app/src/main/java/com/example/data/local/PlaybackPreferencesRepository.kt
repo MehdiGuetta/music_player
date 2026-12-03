@@ -39,6 +39,7 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val SORT_ASCENDING = booleanPreferencesKey("sort_ascending")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
+        val HIDE_SHORT_AUDIO = booleanPreferencesKey("hide_short_audio")
     }
 
     val sortPreferencesFlow: Flow<LibrarySortPreferences> = context.dataStore.data.map { prefs ->
@@ -47,6 +48,10 @@ class PlaybackPreferencesRepository(private val context: Context) {
         } ?: SortOption.TITLE
         val ascending = prefs[Keys.SORT_ASCENDING] ?: true
         LibrarySortPreferences(sortOption = sortOption, sortAscending = ascending)
+    }
+
+    val hideShortAudioFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.HIDE_SHORT_AUDIO] ?: true
     }
 
     suspend fun getPlaybackState(): PlaybackPersistenceState {
@@ -101,6 +106,12 @@ class PlaybackPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SORT_OPTION] = option.name
             prefs[Keys.SORT_ASCENDING] = ascending
+        }
+    }
+
+    suspend fun saveHideShortAudio(hide: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HIDE_SHORT_AUDIO] = hide
         }
     }
 }

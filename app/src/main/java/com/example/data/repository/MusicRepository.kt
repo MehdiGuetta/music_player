@@ -3,7 +3,10 @@ package com.example.data.repository
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import com.example.R
 import com.example.data.local.FavoriteEntity
@@ -13,7 +16,9 @@ import com.example.data.local.PlaylistSongCrossRef
 import com.example.data.model.Playlist
 import com.example.data.model.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -36,6 +41,22 @@ class MusicRepository(
                 createdAt = item.playlist.createdAt,
                 songIds = item.songRefs.sortedBy { it.addedAt }.map { it.songId },
             )
+        }
+    }
+
+    fun observeMediaStoreAudioChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            observer,
+        )
+        awaitClose {
+            context.contentResolver.unregisterContentObserver(observer)
         }
     }
 

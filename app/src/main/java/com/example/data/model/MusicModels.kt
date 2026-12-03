@@ -101,3 +101,13 @@ fun groupSongsIntoArtists(songs: List<Song>): List<ArtistGroup> {
         .sortedBy { it.name.lowercase() }
 }
 
+const val SHORT_AUDIO_DURATION_MS = 60_000L
+
+fun filterShortAudioSongs(songs: List<Song>, hideShortAudio: Boolean): List<Song> {
+    if (!hideShortAudio) return songs
+    return songs.filter { song ->
+        song.isSample || song.durationMs >= SHORT_AUDIO_DURATION_MS
+    }
+}
+
+

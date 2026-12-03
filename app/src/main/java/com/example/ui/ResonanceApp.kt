@@ -137,7 +137,10 @@ fun ResonanceApp(
     val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val filteredSongs by viewModel.filteredSongs.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val isPullRefreshing by viewModel.isPullRefreshing.collectAsStateWithLifecycle()
     val isUsingSampleTracks by viewModel.isUsingSampleTracks.collectAsStateWithLifecycle()
+    val hideShortAudio by viewModel.hideShortAudio.collectAsStateWithLifecycle()
+    val hiddenShortAudioCount by viewModel.hiddenShortAudioCount.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val sortPrefs by viewModel.sortPreferences.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
@@ -429,7 +432,10 @@ fun ResonanceApp(
                                 songs = filteredSongs,
                                 totalLibraryCount = allSongs.size,
                                 isScanning = isScanning,
+                                isRefreshing = isPullRefreshing,
                                 isUsingSampleTracks = isUsingSampleTracks,
+                                hideShortAudio = hideShortAudio,
+                                hiddenShortAudioCount = hiddenShortAudioCount,
                                 searchQuery = searchQuery,
                                 sortPreferences = sortPrefs,
                                 currentSongId = playbackState.currentSong?.id,
@@ -439,7 +445,8 @@ fun ResonanceApp(
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onSelectSortOption = viewModel::selectSortOption,
                                 onToggleSortDirection = viewModel::toggleSortDirection,
-                                onRefreshLibrary = viewModel::refreshLibrary,
+                                onToggleHideShortAudio = viewModel::setHideShortAudio,
+                                onRefreshLibrary = { viewModel.refreshLibrary(userInitiated = true) },
                                 onSongClick = { song -> viewModel.playSong(song, filteredSongs) },
                                 onPlayAll = { viewModel.playQueue(filteredSongs, shuffle = false) },
                                 onShuffleAll = { viewModel.playQueue(filteredSongs, shuffle = true) },

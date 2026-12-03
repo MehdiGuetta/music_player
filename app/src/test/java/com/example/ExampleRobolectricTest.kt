@@ -3,8 +3,10 @@ package com.example
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
 import com.example.data.model.Song
+import com.example.data.model.filterShortAudioSongs
 import com.example.data.model.groupSongsIntoAlbums
 import com.example.data.model.groupSongsIntoArtists
 import com.example.data.repository.MusicRepository
@@ -140,5 +142,55 @@ class ExampleRobolectricTest {
         assertEquals(2, artists[0].songs.size)
         assertEquals("Artist Two", artists[1].name)
         assertEquals(1, artists[1].songs.size)
+    }
+
+    @Test
+    fun `short audio filter hides device tracks under 60 seconds while keeping samples`() = runTest {
+        val mixedSongs = listOf(
+            Song(
+                id = "short_device",
+                title = "Voice Note",
+                artist = "Me",
+                album = "Recordings",
+                durationMs = 25_000L,
+                dateAddedSec = 100L,
+                uri = Uri.EMPTY,
+                artworkUri = null,
+                isSample = false,
+            ),
+            Song(
+                id = "exact_60s_device",
+                title = "One Minute Track",
+                artist = "Band",
+                album = "LP",
+                durationMs = 60_000L,
+                dateAddedSec = 200L,
+                uri = Uri.EMPTY,
+                artworkUri = null,
+                isSample = false,
+            ),
+            Song(
+                id = "sample_short",
+                title = "Midnight Drift",
+                artist = "Luna",
+                album = "Sessions",
+                durationMs = 36_000L,
+                dateAddedSec = 300L,
+                uri = Uri.EMPTY,
+                artworkUri = null,
+                isSample = true,
+            ),
+        )
+
+        val hidden = filterShortAudioSongs(mixedSongs, hideShortAudio = true)
+        assertEquals(listOf("exact_60s_device", "sample_short"), hidden.map { it.id })
+
+        val shown = filterShortAudioSongs(mixedSongs, hideShortAudio = false)
+        assertEquals(3, shown.size)
+
+        val prefsRepo = PlaybackPreferencesRepository(context)
+        assertTrue(prefsRepo.hideShortAudioFlow.first())
+        prefsRepo.saveHideShortAudio(false)
+        assertFalse(prefsRepo.hideShortAudioFlow.first())
     }
 }
