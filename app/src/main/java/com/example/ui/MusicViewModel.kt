@@ -8,6 +8,7 @@ import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
+import com.example.data.model.PlayedSongItem
 import com.example.data.model.Playlist
 import com.example.data.model.SHORT_AUDIO_DURATION_MS
 import com.example.data.model.Song
@@ -127,6 +128,46 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val favoriteSongs: StateFlow<List<Song>> = combine(allSongs, favoriteIds) { songs, favIds ->
         val byId = songs.associateBy { it.id }
         favIds.mapNotNull { byId[it] }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val recentlyPlayedSongs: StateFlow<List<PlayedSongItem>> = combine(
+        allSongs,
+        musicRepository.recentlyPlayedFlow,
+    ) { songs, history ->
+        val byId = songs.associateBy { it.id }
+        history.mapNotNull { entry ->
+            byId[entry.songId]?.let { song ->
+                PlayedSongItem(
+                    song = song,
+                    playCount = entry.playCount,
+                    lastPlayedAt = entry.lastPlayedAt,
+                )
+            }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val mostPlayedSongs: StateFlow<List<PlayedSongItem>> = combine(
+        allSongs,
+        musicRepository.mostPlayedFlow,
+    ) { songs, history ->
+        val byId = songs.associateBy { it.id }
+        history.mapNotNull { entry ->
+            byId[entry.songId]?.let { song ->
+                PlayedSongItem(
+                    song = song,
+                    playCount = entry.playCount,
+                    lastPlayedAt = entry.lastPlayedAt,
+                )
+            }
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -338,6 +379,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun removeSongFromPlaylist(playlistId: Long, songId: String) {
         viewModelScope.launch {
             musicRepository.removeSongFromPlaylist(playlistId, songId)
+        }
+    }
+
+    fun clearPlayHistory() {
+        viewModelScope.launch {
+            musicRepository.clearPlayHistory()
         }
     }
 

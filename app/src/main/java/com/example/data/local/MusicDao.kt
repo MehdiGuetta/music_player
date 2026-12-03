@@ -42,4 +42,37 @@ interface MusicDao {
 
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun removePlaylistSong(playlistId: Long, songId: String)
+
+    @Query("SELECT * FROM play_history ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun observeRecentlyPlayed(limit: Int = 12): Flow<List<PlayHistoryEntity>>
+
+    @Query("SELECT * FROM play_history ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit")
+    fun observeMostPlayed(limit: Int = 12): Flow<List<PlayHistoryEntity>>
+
+    @Query("SELECT * FROM play_history WHERE songId = :songId LIMIT 1")
+    suspend fun getPlayHistoryForSong(songId: String): PlayHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlayHistory(entry: PlayHistoryEntity)
+
+    @Transaction
+    suspend fun recordSongPlay(songId: String, playedAt: Long = System.currentTimeMillis()) {
+        val existing = getPlayHistoryForSong(songId)
+        val updated = if (existing == null) {
+            PlayHistoryEntity(
+                songId = songId,
+                playCount = 1,
+                lastPlayedAt = playedAt,
+            )
+        } else {
+            existing.copy(
+                playCount = existing.playCount + 1,
+                lastPlayedAt = playedAt,
+            )
+        }
+        upsertPlayHistory(updated)
+    }
+
+    @Query("DELETE FROM play_history")
+    suspend fun clearPlayHistory()
 }

@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import com.example.R
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.MusicDao
+import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSongCrossRef
 import com.example.data.model.Playlist
@@ -43,6 +44,10 @@ class MusicRepository(
             )
         }
     }
+
+    val recentlyPlayedFlow: Flow<List<PlayHistoryEntity>> = musicDao.observeRecentlyPlayed()
+
+    val mostPlayedFlow: Flow<List<PlayHistoryEntity>> = musicDao.observeMostPlayed()
 
     fun observeMediaStoreAudioChanges(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -253,5 +258,9 @@ class MusicRepository(
 
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: String) {
         musicDao.removePlaylistSong(playlistId, songId)
+    }
+
+    suspend fun clearPlayHistory() {
+        musicDao.clearPlayHistory()
     }
 }

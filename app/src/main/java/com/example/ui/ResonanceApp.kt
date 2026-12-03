@@ -148,6 +148,8 @@ fun ResonanceApp(
     val sortPrefs by viewModel.sortPreferences.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val favoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
+    val recentlyPlayedSongs by viewModel.recentlyPlayedSongs.collectAsStateWithLifecycle()
+    val mostPlayedSongs by viewModel.mostPlayedSongs.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
@@ -435,6 +437,8 @@ fun ResonanceApp(
                         composable<SongsRoute> {
                             SongsScreen(
                                 songs = filteredSongs,
+                                recentlyPlayed = recentlyPlayedSongs,
+                                mostPlayed = mostPlayedSongs,
                                 totalLibraryCount = allSongs.size,
                                 isScanning = isScanning,
                                 isRefreshing = isPullRefreshing,
@@ -451,8 +455,10 @@ fun ResonanceApp(
                                 onSelectSortOption = viewModel::selectSortOption,
                                 onToggleSortDirection = viewModel::toggleSortDirection,
                                 onToggleHideShortAudio = viewModel::setHideShortAudio,
+                                onClearHistory = viewModel::clearPlayHistory,
                                 onRefreshLibrary = { viewModel.refreshLibrary(userInitiated = true) },
                                 onSongClick = { song -> viewModel.playSong(song, filteredSongs) },
+                                onHistorySongClick = { song, queue -> viewModel.playSong(song, queue) },
                                 onPlayAll = { viewModel.playQueue(filteredSongs, shuffle = false) },
                                 onShuffleAll = { viewModel.playQueue(filteredSongs, shuffle = true) },
                                 onToggleFavorite = viewModel::toggleFavorite,

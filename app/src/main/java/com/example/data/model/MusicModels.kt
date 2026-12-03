@@ -35,6 +35,12 @@ data class Playlist(
     val songIds: List<String>,
 )
 
+data class PlayedSongItem(
+    val song: Song,
+    val playCount: Int,
+    val lastPlayedAt: Long,
+)
+
 data class AlbumGroup(
     val key: String,
     val name: String,

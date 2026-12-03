@@ -13,11 +13,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
+import com.example.data.local.MusicDao
 import com.example.data.local.PlaybackPreferencesRepository
+import com.example.data.local.ResonanceDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class ResonancePlaybackService : MediaSessionService() {
@@ -25,13 +30,23 @@ class ResonancePlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var preferencesRepository: PlaybackPreferencesRepository
     private lateinit var audioEffectsManager: AudioEffectsManager
+    private lateinit var musicDao: MusicDao
+    private lateinit var playHistoryTracker: PlayHistoryTracker
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val historyWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listeningTickerJob: Job? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         preferencesRepository = PlaybackPreferencesRepository(applicationContext)
         audioEffectsManager = AudioEffectsManager.getInstance(applicationContext)
+        musicDao = ResonanceDatabase.getInstance(applicationContext).musicDao()
+        playHistoryTracker = PlayHistoryTracker { songId ->
+            historyWriteScope.launch {
+                musicDao.recordSongPlay(songId)
+            }
+        }
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -71,12 +86,23 @@ class ResonancePlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) {
+                playHistoryTracker.onIsPlayingChanged(
+                    isPlaying = isPlaying,
+                    songId = player.currentMediaItem?.mediaId,
+                )
+                if (isPlaying) {
+                    startListeningTicker()
+                } else {
+                    stopListeningTicker()
                     persistCurrentSnapshot(player)
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                playHistoryTracker.onTrackChanged(
+                    songId = mediaItem?.mediaId,
+                    isPlaying = player.isPlaying,
+                )
                 persistCurrentSnapshot(player)
             }
         })
@@ -113,6 +139,13 @@ class ResonancePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        stopListeningTicker()
+        mediaSession?.player?.let { player ->
+            playHistoryTracker.onIsPlayingChanged(
+                isPlaying = false,
+                songId = player.currentMediaItem?.mediaId,
+            )
+        }
         audioEffectsManager.detachSession()
         mediaSession?.run {
             persistCurrentSnapshot(player)
@@ -122,6 +155,21 @@ class ResonancePlaybackService : MediaSessionService() {
         }
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun startListeningTicker() {
+        if (listeningTickerJob?.isActive == true) return
+        listeningTickerJob = serviceScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                playHistoryTracker.tick()
+            }
+        }
+    }
+
+    private fun stopListeningTicker() {
+        listeningTickerJob?.cancel()
+        listeningTickerJob = null
     }
 
     private fun persistCurrentSnapshot(player: Player) {

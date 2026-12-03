@@ -18,16 +18,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -57,14 +63,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.local.LibrarySortPreferences
+import com.example.data.model.PlayedSongItem
 import com.example.data.model.Song
 import com.example.data.model.SortOption
+import com.example.ui.components.PlayHistoryHorizontalSection
 import com.example.ui.components.SongRowItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SongsScreen(
     songs: List<Song>,
+    recentlyPlayed: List<PlayedSongItem>,
+    mostPlayed: List<PlayedSongItem>,
     totalLibraryCount: Int,
     isScanning: Boolean,
     isRefreshing: Boolean,
@@ -81,8 +91,10 @@ fun SongsScreen(
     onSelectSortOption: (SortOption) -> Unit,
     onToggleSortDirection: () -> Unit,
     onToggleHideShortAudio: (Boolean) -> Unit,
+    onClearHistory: () -> Unit,
     onRefreshLibrary: () -> Unit,
     onSongClick: (Song) -> Unit,
+    onHistorySongClick: (Song, List<Song>) -> Unit,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -356,6 +368,9 @@ fun SongsScreen(
                     }
                 }
                 else -> {
+                    val showHistorySections = searchQuery.isBlank() &&
+                        (recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty())
+
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
@@ -363,6 +378,60 @@ fun SongsScreen(
                             bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                         ),
                     ) {
+                        if (searchQuery.isBlank() && recentlyPlayed.isNotEmpty()) {
+                            item(key = "section_recently_played") {
+                                val recentSongs = remember(recentlyPlayed) {
+                                    recentlyPlayed.map { it.song }
+                                }
+                                PlayHistoryHorizontalSection(
+                                    title = "Recently played",
+                                    icon = Icons.Rounded.History,
+                                    items = recentlyPlayed,
+                                    currentSongId = currentSongId,
+                                    isPlaying = isPlaying,
+                                    showPlayCountBadge = false,
+                                    sectionTestTag = "recently_played_section",
+                                    cardTestTagPrefix = "recently_played_card",
+                                    onSongClick = { song -> onHistorySongClick(song, recentSongs) },
+                                )
+                            }
+                        }
+
+                        if (searchQuery.isBlank() && mostPlayed.isNotEmpty()) {
+                            item(key = "section_most_played") {
+                                val mostSongs = remember(mostPlayed) {
+                                    mostPlayed.map { it.song }
+                                }
+                                PlayHistoryHorizontalSection(
+                                    title = "Most played",
+                                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                    items = mostPlayed,
+                                    currentSongId = currentSongId,
+                                    isPlaying = isPlaying,
+                                    showPlayCountBadge = true,
+                                    sectionTestTag = "most_played_section",
+                                    cardTestTagPrefix = "most_played_card",
+                                    onSongClick = { song -> onHistorySongClick(song, mostSongs) },
+                                )
+                            }
+                        }
+
+                        if (showHistorySections) {
+                            item(key = "section_all_songs_header") {
+                                Text(
+                                    text = "All songs",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(
+                                        start = 20.dp,
+                                        end = 20.dp,
+                                        top = 12.dp,
+                                        bottom = 4.dp,
+                                    ),
+                                )
+                            }
+                        }
+
                         items(songs, key = { it.id }) { song ->
                             SongRowItem(
                                 song = song,
@@ -386,7 +455,9 @@ fun SongsScreen(
         LibrarySettingsSheet(
             hideShortAudio = hideShortAudio,
             hiddenShortAudioCount = hiddenShortAudioCount,
+            hasPlayHistory = recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty(),
             onToggleHideShortAudio = onToggleHideShortAudio,
+            onClearHistory = onClearHistory,
             onDismiss = { showSettingsSheet = false },
         )
     }
@@ -397,10 +468,14 @@ fun SongsScreen(
 private fun LibrarySettingsSheet(
     hideShortAudio: Boolean,
     hiddenShortAudioCount: Int,
+    hasPlayHistory: Boolean,
     onToggleHideShortAudio: (Boolean) -> Unit,
+    onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -468,7 +543,89 @@ private fun LibrarySettingsSheet(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = hasPlayHistory) { showClearHistoryDialog = true }
+                    .testTag("clear_history_setting"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Clear history",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (hasPlayHistory) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (hasPlayHistory) {
+                                "Reset Recently played and Most played history."
+                            } else {
+                                "Your play history is currently empty."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = "Clear play history",
+                        tint = if (hasPlayHistory) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        },
+                    )
+                }
+            }
         }
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            title = { Text("Clear history?") },
+            text = {
+                Text("This removes all tracks from Recently played and Most played. Your songs and playlists will remain untouched.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearHistory()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_history_button"),
+                ) {
+                    Text("Clear")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

@@ -47,3 +47,16 @@ data class PlaylistWithSongRefs(
     )
     val songRefs: List<PlaylistSongCrossRef>,
 )
+
+@Entity(
+    tableName = "play_history",
+    indices = [
+        Index(value = ["lastPlayedAt"]),
+        Index(value = ["playCount"]),
+    ],
+)
+data class PlayHistoryEntity(
+    @PrimaryKey val songId: String,
+    val playCount: Int = 1,
+    val lastPlayedAt: Long = System.currentTimeMillis(),
+)
