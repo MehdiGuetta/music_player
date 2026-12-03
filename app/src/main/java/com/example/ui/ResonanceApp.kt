@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -88,6 +90,8 @@ import com.example.data.model.ArtistGroup
 import com.example.data.model.Playlist
 import com.example.data.model.Song
 import com.example.ui.components.AddSongToPlaylistSheet
+import com.example.ui.components.FloatingNavBar
+import com.example.ui.components.FloatingNavItem
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
@@ -358,86 +362,27 @@ fun ResonanceApp(
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
+    val isTabSelected: (Any) -> Boolean = { route ->
+        when (route) {
+            is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
+                currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
+            is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
+                currentDestination?.hasRoute<AlbumDetailRoute>() == true
+            is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
+                currentDestination?.hasRoute<ArtistDetailRoute>() == true
+            is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
+                currentDestination?.hasRoute<PlaylistDetailRoute>() == true ||
+                currentDestination?.hasRoute<FavoritesRoute>() == true
+            else -> false
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
-            bottomBar = {
-                if (!useNavigationRail) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background),
-                    ) {
-                        AnimatedVisibility(
-                            visible = playbackState.currentSong != null,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut(),
-                        ) {
-                            playbackState.currentSong?.let { activeSong ->
-                                MiniPlayerBar(
-                                    song = activeSong,
-                                    isPlaying = playbackState.isPlaying,
-                                    positionStateFlow = viewModel.playbackPositionState,
-                                    onClick = onOpenNowPlaying,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                )
-                            }
-                        }
-
-                        if (playbackState.currentSong == null) {
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        }
-
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets.navigationBars,
-                        ) {
-                            tabs.forEach { tab ->
-                                val selected = when (tab.route) {
-                                    is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
-                                        currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
-                                    is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
-                                        currentDestination?.hasRoute<AlbumDetailRoute>() == true
-                                    is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
-                                        currentDestination?.hasRoute<ArtistDetailRoute>() == true
-                                    is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
-                                        currentDestination?.hasRoute<PlaylistDetailRoute>() == true ||
-                                        currentDestination?.hasRoute<FavoritesRoute>() == true
-                                    else -> false
-                                }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(tab.route) },
-                                    alwaysShowLabel = false,
-                                    colors = navBarItemColors,
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(tab.testTag),
-                                )
-                            }
-                        }
-                    }
-                }
-            },
         ) { innerPadding ->
             Row(
                 modifier = Modifier
@@ -504,7 +449,13 @@ fun ResonanceApp(
                             .weight(1f)
                             .fillMaxWidth(),
                     ) {
-                        val contentBottomPadding = PaddingValues(0.dp)
+                        // Floating bars sit on top of the content, so lists reserve room for them.
+                        val hasMiniPlayer = playbackState.currentSong != null
+                        val contentBottomPadding = if (useNavigationRail) {
+                            PaddingValues(0.dp)
+                        } else {
+                            PaddingValues(bottom = 12.dp + 64.dp + if (hasMiniPlayer) 68.dp else 0.dp)
+                        }
 
                         NavHost(
                             navController = navController,
@@ -550,6 +501,9 @@ fun ResonanceApp(
                                     onSongClick = onSongsClick,
                                     onOpenRecentlyPlayed = onOpenRecentlyPlayed,
                                     onPlayAll = onPlayAllSongs,
+                                    onPlayMostPlayed = {
+                                        viewModel.playQueue(mostPlayedSongs.map { it.song }, shuffle = false)
+                                    },
                                     onShuffleAll = onShuffleAllSongs,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onPlayNext = viewModel::playNext,
@@ -769,6 +723,46 @@ fun ResonanceApp(
                                 )
                             }
                         }
+
+                        if (!useNavigationRail) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AnimatedVisibility(
+                                    visible = playbackState.currentSong != null,
+                                    enter = slideInVertically { it } + fadeIn(),
+                                    exit = slideOutVertically { it } + fadeOut(),
+                                ) {
+                                    playbackState.currentSong?.let { activeSong ->
+                                        MiniPlayerBar(
+                                            song = activeSong,
+                                            isPlaying = playbackState.isPlaying,
+                                            positionStateFlow = viewModel.playbackPositionState,
+                                            onClick = onOpenNowPlaying,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                        )
+                                    }
+                                }
+
+                                FloatingNavBar(
+                                    items = tabs.map { tab ->
+                                        val selected = isTabSelected(tab.route)
+                                        FloatingNavItem(
+                                            label = tab.label,
+                                            icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            selected = selected,
+                                            testTag = tab.testTag,
+                                            onClick = { navigateToTab(tab.route) },
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
 
                     if (useNavigationRail) {
@@ -784,6 +778,8 @@ fun ResonanceApp(
                                     positionStateFlow = viewModel.playbackPositionState,
                                     onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 )
                             }
                         }

@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.components.glassCircle
+import com.example.data.model.LrcParser
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -162,7 +167,8 @@ fun NowPlayingScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         val minContentHeight = maxHeight
-        val maxSquareWidth = (maxHeight - 310.dp).coerceAtLeast(200.dp)
+        val artworkDiameter = minOf(264.dp, (maxHeight - 430.dp).coerceAtLeast(180.dp), maxWidth - 64.dp)
+        val lyricsAreaHeight = (maxHeight - 340.dp).coerceIn(240.dp, 420.dp)
 
         Column(
             modifier = Modifier
@@ -183,7 +189,8 @@ fun NowPlayingScreen(
                 IconButton(
                     onClick = onCollapse,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
+                        .glassCircle()
                         .testTag("now_playing_collapse_button"),
                 ) {
                     Icon(
@@ -194,11 +201,18 @@ fun NowPlayingScreen(
                     )
                 }
 
+                Text(
+                    text = "Now playing",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
                 Box {
                     IconButton(
                         onClick = { showOverflowMenu = true },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(42.dp)
+                            .glassCircle()
                             .testTag("now_playing_menu_button"),
                     ) {
                         Icon(
@@ -287,89 +301,88 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 1:1 square artwork (16dp rounded, 24dp side margins) or inline lyrics with crossfade
+            // Circular artwork with a lime lyrics button on its edge, or the full lyrics view
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = maxSquareWidth)
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                ) {
-                    Crossfade(
-                        targetState = showLyrics && lyricsState.hasLyrics,
-                        animationSpec = tween(durationMillis = 220),
-                        modifier = Modifier.fillMaxSize(),
-                        label = "artwork_lyrics_crossfade",
-                    ) { showingLyrics ->
-                        if (showingLyrics) {
-                            SyncedLyricsCard(
-                                lyricsState = lyricsState,
-                                positionStateFlow = positionStateFlow,
-                                onSeekTo = onSeekTo,
-                                modifier = Modifier.fillMaxSize(),
+                val showingLyrics = showLyrics && lyricsState.hasLyrics
+                Crossfade(
+                    targetState = showingLyrics,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "artwork_lyrics_crossfade",
+                ) { lyricsVisible ->
+                    if (lyricsVisible) {
+                        SyncedLyricsCard(
+                            lyricsState = lyricsState,
+                            positionStateFlow = positionStateFlow,
+                            onSeekTo = onSeekTo,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(lyricsAreaHeight),
+                        )
+                    } else {
+                        AlbumArtwork(
+                            song = song,
+                            modifier = Modifier
+                                .size(artworkDiameter)
+                                .clip(CircleShape),
+                            shape = CircleShape,
+                            iconSize = 72.dp,
+                            artworkSize = 528.dp,
+                            crossfade = false,
+                        )
+                    }
+                }
+
+                // 52dp lime lyrics toggle with a dark ring, on the artwork edge (bottom-right)
+                if (lyricsState.isLoading || lyricsState.hasLyrics) {
+                    val canToggleLyrics = !lyricsState.isLoading && lyricsState.hasLyrics
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val buttonModifier = if (showingLyrics) {
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 0.dp, bottom = 8.dp)
+                    } else {
+                        Modifier
+                            .align(Alignment.Center)
+                            .offset(x = artworkDiameter * 0.354f, y = artworkDiameter * 0.354f)
+                    }
+                    Box(
+                        modifier = buttonModifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .border(4.dp, MaterialTheme.colorScheme.background, CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(
+                                enabled = canToggleLyrics,
+                                role = Role.Button,
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = true),
+                                onClick = { showLyrics = !showLyrics },
+                            )
+                            .testTag("now_playing_lyrics_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (lyricsState.isLoading) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
                             )
                         } else {
-                            AlbumArtwork(
-                                song = song,
-                                modifier = Modifier.fillMaxSize(),
-                                shape = RoundedCornerShape(16.dp),
-                                iconSize = 64.dp,
-                                artworkSize = 420.dp,
-                                crossfade = false,
-                            )
-                        }
-                    }
-
-                    // 40dp round lyrics toggle button in bottom-right corner
-                    if (lyricsState.isLoading || lyricsState.hasLyrics) {
-                        val canToggleLyrics = !lyricsState.isLoading && lyricsState.hasLyrics
-                        val interactionSource = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .size(48.dp)
-                                .clickable(
-                                    enabled = canToggleLyrics,
-                                    role = Role.Button,
-                                    interactionSource = interactionSource,
-                                    indication = ripple(bounded = false, radius = 20.dp),
-                                    onClick = { showLyrics = !showLyrics },
-                                )
-                                .testTag("now_playing_lyrics_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (lyricsState.isLoading) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 1.75.dp,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                            Icon(
+                                imageVector = if (showLyrics) {
+                                    Icons.Filled.Lyrics
                                 } else {
-                                    Icon(
-                                        imageVector = if (showLyrics) {
-                                            Icons.Filled.Lyrics
-                                        } else {
-                                            Icons.Outlined.Lyrics
-                                        },
-                                        contentDescription = if (showLyrics) "Show album artwork" else "Show lyrics",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
+                                    Icons.Outlined.Lyrics
+                                },
+                                contentDescription = if (showLyrics) "Show album artwork" else "Show lyrics",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 }
@@ -391,7 +404,7 @@ fun NowPlayingScreen(
                 ) {
                     Text(
                         text = song.title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(),
@@ -424,9 +437,21 @@ fun NowPlayingScreen(
                 }
             }
 
+            if (!(showLyrics && lyricsState.hasLyrics) && lyricsState.syncedLines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LyricsPreview(
+                    lyricsState = lyricsState,
+                    positionStateFlow = positionStateFlow,
+                    onClick = { showLyrics = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                )
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Thin seek bar with elapsed and total time
+            // Lime seek bar with elapsed and total time
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -469,42 +494,48 @@ fun NowPlayingScreen(
                 IconButton(
                     onClick = onSkipPrevious,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .testTag("now_playing_previous_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
                         .testTag("now_playing_play_pause_button"),
                 ) {
                     Icon(
                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(46.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(40.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onSkipNext,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .testTag("now_playing_next_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
 
@@ -593,6 +624,47 @@ fun NowPlayingScreen(
 }
 
 @Composable
+private fun LyricsPreview(
+    lyricsState: LyricsUiState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lines = lyricsState.syncedLines
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    val activeIndex by remember(lines) {
+        derivedStateOf { LrcParser.findActiveLineIndex(lines, positionState.currentPositionMs) }
+    }
+    val start = activeIndex.coerceAtLeast(0)
+
+    Column(
+        modifier = modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .testTag("now_playing_lyrics_preview"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (offset in 0..2) {
+            val line = lines.getOrNull(start + offset) ?: continue
+            Text(
+                text = line.text,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = if (offset == 0 && activeIndex >= 0) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun NowPlayingSeekSection(
     positionStateFlow: StateFlow<PlaybackPositionState>,
     onSeekTo: (Long) -> Unit,
@@ -664,8 +736,8 @@ private fun NowPlayingSeekSection(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val y = size.height / 2f
-                val strokePx = 2.dp.toPx()
-                val thumbRadius = 5.dp.toPx()
+                val strokePx = 4.dp.toPx()
+                val thumbRadius = 7.dp.toPx()
                 val fraction = (currentPosFloat / durationFloat).coerceIn(0f, 1f)
                 val activeEndX = (size.width * fraction).coerceIn(0f, size.width)
 
