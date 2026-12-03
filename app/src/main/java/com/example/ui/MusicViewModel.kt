@@ -16,6 +16,8 @@ import com.example.data.model.filterShortAudioSongs
 import com.example.data.model.groupSongsIntoAlbums
 import com.example.data.model.groupSongsIntoArtists
 import com.example.data.repository.MusicRepository
+import com.example.playback.AudioEffectsManager
+import com.example.playback.EqualizerUiState
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +40,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val database = ResonanceDatabase.getInstance(application)
     private val preferencesRepository = PlaybackPreferencesRepository(application)
     private val musicRepository = MusicRepository(application, database.musicDao())
+    private val audioEffectsManager = AudioEffectsManager.getInstance(application)
     val playbackController = PlaybackController(application, preferencesRepository)
 
     private val _hasAudioPermission = MutableStateFlow(false)
@@ -155,6 +158,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
 
+    val equalizerState: StateFlow<EqualizerUiState> = audioEffectsManager.uiState
+
     init {
         playbackController.connect()
         observeLibrarySync()
@@ -265,6 +270,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playbackController.toggleShuffle()
 
     fun cycleRepeatMode() = playbackController.cycleRepeatMode()
+
+    fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
+
+    fun setEqualizerEnabled(enabled: Boolean) = audioEffectsManager.setEnabled(enabled)
+
+    fun selectEqualizerPreset(presetIndex: Int) = audioEffectsManager.selectPreset(presetIndex)
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) =
+        audioEffectsManager.setBandLevel(bandIndex, levelMb)
+
+    fun setBassBoostStrength(strength: Int) = audioEffectsManager.setBassBoostStrength(strength)
+
+    fun resetEqualizer() = audioEffectsManager.resetToFlat()
 
     fun setSleepTimer(minutes: Int?) = playbackController.setSleepTimer(minutes)
 

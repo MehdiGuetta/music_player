@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -22,6 +24,14 @@ data class PlaybackPersistenceState(
     val lastQueueIds: List<String> = emptyList(),
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
+    val playbackSpeed: Float = 1.0f,
+)
+
+data class EqualizerPreferences(
+    val enabled: Boolean = false,
+    val presetIndex: Int = -1,
+    val bandLevelsMb: List<Int> = emptyList(),
+    val bassBoostStrength: Int = 0,
 )
 
 data class LibrarySortPreferences(
@@ -39,7 +49,12 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val SORT_ASCENDING = booleanPreferencesKey("sort_ascending")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val HIDE_SHORT_AUDIO = booleanPreferencesKey("hide_short_audio")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET_INDEX = intPreferencesKey("eq_preset_index")
+        val EQ_BAND_LEVELS_MB = stringPreferencesKey("eq_band_levels_mb")
+        val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
     }
 
     val sortPreferencesFlow: Flow<LibrarySortPreferences> = context.dataStore.data.map { prefs ->
@@ -54,6 +69,14 @@ class PlaybackPreferencesRepository(private val context: Context) {
         prefs[Keys.HIDE_SHORT_AUDIO] ?: true
     }
 
+    val equalizerPreferencesFlow: Flow<EqualizerPreferences> = context.dataStore.data.map { prefs ->
+        prefs.toEqualizerPreferences()
+    }
+
+    suspend fun getEqualizerPreferences(): EqualizerPreferences {
+        return context.dataStore.data.first().toEqualizerPreferences()
+    }
+
     suspend fun getPlaybackState(): PlaybackPersistenceState {
         val prefs = context.dataStore.data.first()
         val queueRaw = prefs[Keys.LAST_QUEUE_IDS].orEmpty()
@@ -61,12 +84,14 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val repeatMode = prefs[Keys.REPEAT_MODE]?.let { name ->
             RepeatModeOption.entries.firstOrNull { it.name == name }
         } ?: RepeatModeOption.OFF
+        val playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f)
         return PlaybackPersistenceState(
             lastSongId = prefs[Keys.LAST_SONG_ID],
             lastPositionMs = prefs[Keys.LAST_POSITION_MS] ?: 0L,
             lastQueueIds = queueIds,
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
             repeatMode = repeatMode,
+            playbackSpeed = playbackSpeed,
         )
     }
 
@@ -102,6 +127,12 @@ class PlaybackPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun savePlaybackSpeed(speed: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f)
+        }
+    }
+
     suspend fun saveSortPreferences(option: SortOption, ascending: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SORT_OPTION] = option.name
@@ -113,5 +144,29 @@ class PlaybackPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.HIDE_SHORT_AUDIO] = hide
         }
+    }
+
+    suspend fun saveEqualizerPreferences(eqPrefs: EqualizerPreferences) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = eqPrefs.enabled
+            prefs[Keys.EQ_PRESET_INDEX] = eqPrefs.presetIndex
+            prefs[Keys.EQ_BAND_LEVELS_MB] = eqPrefs.bandLevelsMb.joinToString("|")
+            prefs[Keys.BASS_BOOST_STRENGTH] = eqPrefs.bassBoostStrength.coerceIn(0, 1000)
+        }
+    }
+
+    private fun Preferences.toEqualizerPreferences(): EqualizerPreferences {
+        val rawBands = this[Keys.EQ_BAND_LEVELS_MB].orEmpty()
+        val parsedBands = if (rawBands.isBlank()) {
+            emptyList()
+        } else {
+            rawBands.split("|").mapNotNull { it.toIntOrNull() }
+        }
+        return EqualizerPreferences(
+            enabled = this[Keys.EQ_ENABLED] ?: false,
+            presetIndex = this[Keys.EQ_PRESET_INDEX] ?: -1,
+            bandLevelsMb = parsedBands,
+            bassBoostStrength = (this[Keys.BASS_BOOST_STRENGTH] ?: 0).coerceIn(0, 1000),
+        )
     }
 }

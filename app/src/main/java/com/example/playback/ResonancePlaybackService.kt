@@ -1,7 +1,9 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -22,12 +24,14 @@ class ResonancePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private lateinit var preferencesRepository: PlaybackPreferencesRepository
+    private lateinit var audioEffectsManager: AudioEffectsManager
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         preferencesRepository = PlaybackPreferencesRepository(applicationContext)
+        audioEffectsManager = AudioEffectsManager.getInstance(applicationContext)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -40,7 +44,32 @@ class ResonancePlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val generatedSessionId = runCatching { audioManager?.generateAudioSessionId() }.getOrNull()
+        if (generatedSessionId != null &&
+            generatedSessionId != AudioManager.ERROR &&
+            generatedSessionId != C.AUDIO_SESSION_ID_UNSET
+        ) {
+            runCatching { player.audioSessionId = generatedSessionId }
+        }
+
+        val initialSessionId = player.audioSessionId
+        if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId != 0) {
+            audioEffectsManager.attachToSession(initialSessionId)
+        }
+
+        serviceScope.launch {
+            val saved = preferencesRepository.getPlaybackState()
+            player.setPlaybackSpeed(saved.playbackSpeed.coerceIn(0.5f, 2.0f))
+        }
+
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+                    audioEffectsManager.attachToSession(audioSessionId)
+                }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) {
                     persistCurrentSnapshot(player)
@@ -84,6 +113,7 @@ class ResonancePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        audioEffectsManager.detachSession()
         mediaSession?.run {
             persistCurrentSnapshot(player)
             player.release()

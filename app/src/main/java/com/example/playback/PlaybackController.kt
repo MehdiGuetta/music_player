@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -41,6 +42,7 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
+    val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingMs: Long? = null,
     val sleepTimerSelectedMinutes: Int? = null,
     val isConnected: Boolean = false,
@@ -90,6 +92,10 @@ class PlaybackController(
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            _uiState.update { it.copy(playbackSpeed = playbackParameters.speed.coerceIn(0.5f, 2.0f)) }
         }
     }
 
@@ -275,6 +281,15 @@ class PlaybackController(
         }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        mediaController?.setPlaybackSpeed(clamped)
+        _uiState.update { it.copy(playbackSpeed = clamped) }
+        scope.launch(Dispatchers.IO) {
+            preferencesRepository.savePlaybackSpeed(clamped)
+        }
+    }
+
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
         if (minutes == null || minutes <= 0) {
@@ -337,6 +352,7 @@ class PlaybackController(
             val saved = preferencesRepository.getPlaybackState()
             controller.shuffleModeEnabled = saved.shuffleEnabled
             controller.repeatMode = saved.repeatMode.toPlayerRepeatMode()
+            controller.setPlaybackSpeed(saved.playbackSpeed.coerceIn(0.5f, 2.0f))
 
             val restoredQueue = saved.lastQueueIds.mapNotNull { librarySongsById[it] }
                 .ifEmpty { librarySongsById.values.toList() }
@@ -386,6 +402,7 @@ class PlaybackController(
                 durationMs = duration,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toOption(),
+                playbackSpeed = player.playbackParameters.speed.coerceIn(0.5f, 2.0f),
             )
         }
     }

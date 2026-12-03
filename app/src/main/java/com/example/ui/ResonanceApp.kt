@@ -15,7 +15,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,6 +88,7 @@ import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.ArtistsScreen
+import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PermissionScreen
@@ -149,10 +152,12 @@ fun ResonanceApp(
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
 
     val audioPermission = remember {
@@ -645,6 +650,7 @@ fun ResonanceApp(
                 NowPlayingScreen(
                     playbackState = playbackState,
                     isFavorite = favoriteIds.contains(currentSong.id),
+                    equalizerEnabled = equalizerState.enabled,
                     onCollapse = { showNowPlaying = false },
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSeekTo = viewModel::seekTo,
@@ -655,11 +661,36 @@ fun ResonanceApp(
                     onToggleFavorite = { viewModel.toggleFavorite(currentSong.id) },
                     onAddToPlaylist = { song -> songToAddToPlaylist = song },
                     onSelectSleepTimer = viewModel::setSleepTimer,
+                    onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
+                    onOpenEqualizer = { showEqualizer = true },
                     onJumpToQueueIndex = viewModel::jumpToQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
                 )
             }
+        }
+
+        // Full-screen Equalizer overlay opened from Now Playing menu
+        AnimatedVisibility(
+            visible = showEqualizer,
+            enter = slideInHorizontally(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                initialOffsetX = { it },
+            ) + fadeIn(),
+            exit = slideOutHorizontally(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                targetOffsetX = { it },
+            ) + fadeOut(),
+        ) {
+            EqualizerScreen(
+                state = equalizerState,
+                onBack = { showEqualizer = false },
+                onToggleEnabled = viewModel::setEqualizerEnabled,
+                onSelectPreset = viewModel::selectEqualizerPreset,
+                onBandLevelChange = viewModel::setEqualizerBandLevel,
+                onBassBoostChange = viewModel::setBassBoostStrength,
+                onReset = viewModel::resetEqualizer,
+            )
         }
 
         songToAddToPlaylist?.let { targetSong ->

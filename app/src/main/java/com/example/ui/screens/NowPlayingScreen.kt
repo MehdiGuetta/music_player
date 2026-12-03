@@ -26,13 +26,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -40,10 +45,16 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +66,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -80,11 +92,15 @@ import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
 import com.example.ui.components.rememberAlbumTintPalette
 import com.example.ui.theme.TimecodeTextStyle
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
     isFavorite: Boolean,
+    equalizerEnabled: Boolean,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -95,6 +111,8 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: (Song) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
+    onPlaybackSpeedChange: (Float) -> Unit,
+    onOpenEqualizer: () -> Unit,
     onJumpToQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
@@ -104,7 +122,9 @@ fun NowPlayingScreen(
 
     val song = playbackState.currentSong ?: return
     val albumPalette = rememberAlbumTintPalette(song)
+    var menuExpanded by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
     val artworkScale by animateFloatAsState(
@@ -220,30 +240,95 @@ fun NowPlayingScreen(
                                 )
                             }
                         }
-                    } else {
-                        IconButton(
-                            onClick = { showSleepTimerSheet = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("now_playing_sleep_timer_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = "Sleep timer",
-                            )
-                        }
                     }
 
-                    IconButton(
-                        onClick = { onAddToPlaylist(song) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("now_playing_add_to_playlist_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "Add to playlist",
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("now_playing_menu_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Now Playing menu",
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Equalizer") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Equalizer,
+                                        contentDescription = null,
+                                        tint = if (equalizerEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                },
+                                trailingIcon = {
+                                    Text(
+                                        text = if (equalizerEnabled) "On" else "Off",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (equalizerEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenEqualizer()
+                                },
+                                modifier = Modifier.testTag("now_playing_menu_equalizer"),
+                            )
+
+                            DropdownMenuItem(
+                                text = { Text("Add to playlist") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onAddToPlaylist(song)
+                                },
+                                modifier = Modifier.testTag("now_playing_menu_add_to_playlist"),
+                            )
+
+                            DropdownMenuItem(
+                                text = { Text("Sleep timer") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bedtime,
+                                        contentDescription = null,
+                                    )
+                                },
+                                trailingIcon = playbackState.sleepTimerRemainingMs?.let { remaining ->
+                                    {
+                                        Text(
+                                            text = formatSleepTimerRemaining(remaining),
+                                            style = TimecodeTextStyle,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    showSleepTimerSheet = true
+                                },
+                                modifier = Modifier.testTag("now_playing_menu_sleep_timer"),
+                            )
+                        }
                     }
                 }
             }
@@ -455,18 +540,50 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            FilledTonalButton(
-                onClick = { showQueueSheet = true },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.testTag("now_playing_queue_button"),
+            // Secondary actions: Playback Speed + Queue
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Queue (${playbackState.queueItems.size})")
+                val isCustomSpeed = abs(playbackState.playbackSpeed - 1.0f) > 0.01f
+                FilledTonalButton(
+                    onClick = { showSpeedSheet = true },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = if (isCustomSpeed) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    },
+                    modifier = Modifier.testTag("now_playing_speed_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = formatPlaybackSpeed(playbackState.playbackSpeed),
+                        style = TimecodeTextStyle,
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = { showQueueSheet = true },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("now_playing_queue_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Queue (${playbackState.queueItems.size})")
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -485,6 +602,14 @@ fun NowPlayingScreen(
         )
     }
 
+    if (showSpeedSheet) {
+        PlaybackSpeedBottomSheet(
+            currentSpeed = playbackState.playbackSpeed,
+            onDismiss = { showSpeedSheet = false },
+            onSpeedChange = onPlaybackSpeedChange,
+        )
+    }
+
     if (showQueueSheet) {
         QueueBottomSheet(
             queueItems = playbackState.queueItems,
@@ -495,6 +620,139 @@ fun NowPlayingScreen(
             onMoveItem = onMoveQueueItem,
             onRemoveItem = onRemoveQueueItem,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackSpeedBottomSheet(
+    currentSpeed: Float,
+    onDismiss: () -> Unit,
+    onSpeedChange: (Float) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "Playback Speed",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = "Adjust tempo from 0.5x to 2.0x",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = formatPlaybackSpeed(currentSpeed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("playback_speed_readout"),
+                    )
+                }
+            }
+
+            Column {
+                Slider(
+                    value = currentSpeed.coerceIn(0.5f, 2.0f),
+                    onValueChange = { raw ->
+                        val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.5f, 2.0f)
+                        onSpeedChange(stepped)
+                    },
+                    valueRange = 0.5f..2.0f,
+                    steps = 29,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("playback_speed_slider"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "0.5x",
+                        style = TimecodeTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "1.0x",
+                        style = TimecodeTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "2.0x",
+                        style = TimecodeTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = 4.dp),
+            ) {
+                items(presets) { preset ->
+                    val selected = abs(currentSpeed - preset) < 0.025f
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSpeedChange(preset) },
+                        label = { Text(formatPlaybackSpeed(preset)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("playback_speed_chip_${preset}"),
+                    )
+                }
+            }
+
+            if (abs(currentSpeed - 1.0f) > 0.01f) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = { onSpeedChange(1.0f) },
+                        modifier = Modifier.testTag("playback_speed_reset_button"),
+                    ) {
+                        Text("Reset to 1.0x")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatPlaybackSpeed(speed: Float): String {
+    val rounded = (speed * 20f).roundToInt() / 20f
+    return if ((rounded * 100f).roundToInt() % 10 == 0) {
+        String.format(Locale.US, "%.1fx", rounded)
+    } else {
+        String.format(Locale.US, "%.2fx", rounded)
     }
 }
 
