@@ -75,6 +75,8 @@ fun PlaylistDetailScreen(
     onToggleFavorite: (String) -> Unit,
     onAddSongs: (List<String>) -> Unit,
     onRemoveSong: (String) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
     onAddToOtherPlaylist: (Song) -> Unit,
     onRenamePlaylist: (String) -> Unit,
     onDeletePlaylist: () -> Unit,
@@ -272,6 +274,8 @@ fun PlaylistDetailScreen(
                         isFavorite = favoriteIds.contains(song.id),
                         onClick = { onSongClick(song) },
                         onToggleFavorite = { onToggleFavorite(song.id) },
+                        onPlayNext = { onPlayNext(song) },
+                        onAddToQueue = { onAddToQueue(song) },
                         onAddToPlaylist = { onAddToOtherPlaylist(song) },
                         onRemoveFromPlaylist = { onRemoveSong(song.id) },
                     )

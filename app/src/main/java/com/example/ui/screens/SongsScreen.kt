@@ -70,6 +70,8 @@ fun SongsScreen(
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -302,6 +304,8 @@ fun SongsScreen(
                             isFavorite = favoriteIds.contains(song.id),
                             onClick = { onSongClick(song) },
                             onToggleFavorite = { onToggleFavorite(song.id) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
                             onAddToPlaylist = { onAddToPlaylist(song) },
                         )
                     }

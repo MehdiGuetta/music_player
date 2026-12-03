@@ -385,6 +385,8 @@ fun ResonanceApp(
                                 onPlayAll = { viewModel.playQueue(filteredSongs, shuffle = false) },
                                 onShuffleAll = { viewModel.playQueue(filteredSongs, shuffle = true) },
                                 onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { song -> songToAddToPlaylist = song },
                             )
                         }
@@ -433,6 +435,8 @@ fun ResonanceApp(
                                     onRemoveSong = { songId ->
                                         viewModel.removeSongFromPlaylist(playlist.id, songId)
                                     },
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
                                     onAddToOtherPlaylist = { song -> songToAddToPlaylist = song },
                                     onRenamePlaylist = { newName ->
                                         viewModel.renamePlaylist(playlist.id, newName)
@@ -455,6 +459,8 @@ fun ResonanceApp(
                                 onPlayAll = { viewModel.playQueue(favoriteSongs, shuffle = false) },
                                 onShuffleAll = { viewModel.playQueue(favoriteSongs, shuffle = true) },
                                 onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { song -> songToAddToPlaylist = song },
                             )
                         }
@@ -511,6 +517,9 @@ fun ResonanceApp(
                     onToggleFavorite = { viewModel.toggleFavorite(currentSong.id) },
                     onAddToPlaylist = { song -> songToAddToPlaylist = song },
                     onSelectSleepTimer = viewModel::setSleepTimer,
+                    onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
                 )
             }
         }

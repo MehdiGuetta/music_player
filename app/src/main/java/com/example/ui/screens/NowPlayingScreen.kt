@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Bedtime
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +75,7 @@ import com.example.data.model.RepeatModeOption
 import com.example.data.model.Song
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
 import com.example.ui.components.rememberAlbumTintPalette
@@ -92,6 +95,9 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: (Song) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
+    onJumpToQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onCollapse)
@@ -99,6 +105,7 @@ fun NowPlayingScreen(
     val song = playbackState.currentSong ?: return
     val albumPalette = rememberAlbumTintPalette(song)
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
 
     val artworkScale by animateFloatAsState(
         targetValue = if (playbackState.isPlaying) 1.0f else 0.92f,
@@ -446,7 +453,23 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            FilledTonalButton(
+                onClick = { showQueueSheet = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.testTag("now_playing_queue_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Queue (${playbackState.queueItems.size})")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
@@ -459,6 +482,18 @@ fun NowPlayingScreen(
                 onSelectSleepTimer(minutes)
                 showSleepTimerSheet = false
             },
+        )
+    }
+
+    if (showQueueSheet) {
+        QueueBottomSheet(
+            queueItems = playbackState.queueItems,
+            currentQueueIndex = playbackState.currentQueueIndex,
+            isPlaying = playbackState.isPlaying,
+            onDismiss = { showQueueSheet = false },
+            onJumpToIndex = onJumpToQueueIndex,
+            onMoveItem = onMoveQueueItem,
+            onRemoveItem = onRemoveQueueItem,
         )
     }
 }

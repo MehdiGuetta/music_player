@@ -2,6 +2,7 @@ package com.example.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -11,6 +12,7 @@ import androidx.media3.session.SessionToken
 import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.Song
+import java.util.UUID
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +26,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+data class QueueSongItem(
+    val uid: String,
+    val song: Song,
+)
+
 data class PlaybackUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
+    val queueItems: List<QueueSongItem> = emptyList(),
+    val currentQueueIndex: Int = -1,
     val isPlaying: Boolean = false,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -128,11 +137,68 @@ class PlaybackController(
         _uiState.update {
             it.copy(
                 queue = songs,
+                queueItems = mediaItems.mapIndexed { idx, item ->
+                    QueueSongItem(uid = item.queueUid(idx), song = songs[idx])
+                },
+                currentQueueIndex = safeIndex,
                 currentSong = songs[safeIndex],
                 currentPositionMs = 0L,
                 durationMs = songs[safeIndex].durationMs,
             )
         }
+        persistSnapshotNow()
+    }
+
+    fun playNext(song: Song) {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount == 0) {
+            playSongs(listOf(song), 0)
+            return
+        }
+        val currentIdx = controller.currentMediaItemIndex.takeIf { it in 0 until controller.mediaItemCount } ?: 0
+        val insertIndex = (currentIdx + 1).coerceIn(0, controller.mediaItemCount)
+        controller.addMediaItem(insertIndex, song.toMediaItem())
+        syncFromPlayer(controller)
+        persistSnapshotNow()
+    }
+
+    fun addToQueue(song: Song) {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount == 0) {
+            playSongs(listOf(song), 0)
+            return
+        }
+        controller.addMediaItem(song.toMediaItem())
+        syncFromPlayer(controller)
+        persistSnapshotNow()
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in 0 until controller.mediaItemCount) return
+        controller.seekTo(index, 0L)
+        if (controller.playbackState == Player.STATE_IDLE) {
+            controller.prepare()
+        }
+        controller.play()
+        syncFromPlayer(controller)
+        persistSnapshotNow()
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val controller = mediaController ?: return
+        if (fromIndex == toIndex) return
+        if (fromIndex !in 0 until controller.mediaItemCount || toIndex !in 0 until controller.mediaItemCount) return
+        controller.moveMediaItem(fromIndex, toIndex)
+        syncFromPlayer(controller)
+        persistSnapshotNow()
+    }
+
+    fun removeQueueItem(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in 0 until controller.mediaItemCount) return
+        controller.removeMediaItem(index)
+        syncFromPlayer(controller)
         persistSnapshotNow()
     }
 
@@ -298,17 +364,23 @@ class PlaybackController(
     private fun syncFromPlayer(player: Player) {
         val currentId = player.currentMediaItem?.mediaId
         val resolvedCurrentSong = currentId?.let { librarySongsById[it] }
-        val resolvedQueue = (0 until player.mediaItemCount).mapNotNull { idx ->
-            librarySongsById[player.getMediaItemAt(idx).mediaId]
+        val resolvedQueueItems = (0 until player.mediaItemCount).mapNotNull { idx ->
+            val mediaItem = player.getMediaItemAt(idx)
+            val song = librarySongsById[mediaItem.mediaId] ?: return@mapNotNull null
+            QueueSongItem(uid = mediaItem.queueUid(idx), song = song)
         }
+        val resolvedQueue = resolvedQueueItems.map { it.song }
+        val currentIdx = player.currentMediaItemIndex.takeIf { it in resolvedQueueItems.indices } ?: -1
         val rawDuration = player.duration
         val duration = if (rawDuration > 0L) rawDuration else (resolvedCurrentSong?.durationMs ?: 0L)
         val position = player.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
 
         _uiState.update { state ->
             state.copy(
-                currentSong = resolvedCurrentSong ?: state.currentSong,
-                queue = if (resolvedQueue.isNotEmpty()) resolvedQueue else state.queue,
+                currentSong = resolvedCurrentSong,
+                queue = resolvedQueue,
+                queueItems = resolvedQueueItems,
+                currentQueueIndex = currentIdx,
                 isPlaying = player.isPlaying,
                 currentPositionMs = position,
                 durationMs = duration,
@@ -378,17 +450,29 @@ class PlaybackController(
     }
 
     private fun Song.toMediaItem(): MediaItem {
+        val extras = Bundle().apply {
+            putString(EXTRA_QUEUE_UID, UUID.randomUUID().toString())
+        }
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
             .setArtworkUri(artworkUri)
+            .setExtras(extras)
             .build()
         return MediaItem.Builder()
             .setMediaId(id)
             .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun MediaItem.queueUid(fallbackIndex: Int): String {
+        return mediaMetadata.extras?.getString(EXTRA_QUEUE_UID) ?: "${fallbackIndex}_$mediaId"
+    }
+
+    companion object {
+        private const val EXTRA_QUEUE_UID = "resonance_queue_uid"
     }
 
     private fun Int.toOption(): RepeatModeOption = when (this) {

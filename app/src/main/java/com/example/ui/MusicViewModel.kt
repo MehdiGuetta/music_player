@@ -173,6 +173,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(minutes: Int?) = playbackController.setSleepTimer(minutes)
 
+    fun playNext(song: Song) = playbackController.playNext(song)
+
+    fun addToQueue(song: Song) = playbackController.addToQueue(song)
+
+    fun jumpToQueueIndex(index: Int) = playbackController.jumpToQueueIndex(index)
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
+
+    fun removeQueueItem(index: Int) = playbackController.removeQueueItem(index)
+
     fun toggleFavorite(songId: String) {
         viewModelScope.launch {
             musicRepository.toggleFavorite(songId)
