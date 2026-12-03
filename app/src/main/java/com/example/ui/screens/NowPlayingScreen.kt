@@ -1,38 +1,34 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -52,24 +48,14 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TimerOff
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -77,16 +63,26 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,7 +96,6 @@ import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.SyncedLyricsCard
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
-import com.example.ui.components.rememberAlbumTintPalette
 import com.example.ui.theme.TimecodeTextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -134,52 +129,30 @@ fun NowPlayingScreen(
     BackHandler(onBack = onCollapse)
 
     val song = playbackState.currentSong ?: return
-    val albumPalette = rememberAlbumTintPalette(song)
-    var menuExpanded by remember { mutableStateOf(false) }
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var showOverflowSheet by remember { mutableStateOf(false) }
+    var showLyricsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
-    val artworkScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1.0f else 0.92f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
-        label = "artworkScale",
-    )
-
-    val heartScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.15f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "heartScale",
-    )
-
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val backgroundBrush = Brush.verticalGradient(
-        colors = listOf(
-            albumPalette.dominant.copy(alpha = 0.58f),
-            albumPalette.vibrant.copy(alpha = 0.22f),
-            surfaceColor,
-        ),
-    )
-
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = surfaceColor,
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
+        val minContentHeight = maxHeight
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(backgroundBrush)
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .fillMaxWidth()
+                .heightIn(min = minContentHeight)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 28.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar
+            // Minimalist top bar: collapse + overflow
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -194,197 +167,50 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Collapse Now Playing",
-                        modifier = Modifier.size(30.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f),
+                IconButton(
+                    onClick = { showOverflowSheet = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("now_playing_menu_button"),
                 ) {
-                    Text(
-                        text = "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "More options",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
                     )
-                    Text(
-                        text = song.album,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (playbackState.sleepTimerRemainingMs != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .clickable { showSleepTimerSheet = true }
-                                .padding(end = 4.dp)
-                                .testTag("sleep_timer_badge"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Bedtime,
-                                    contentDescription = "Sleep timer active",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = formatSleepTimerRemaining(playbackState.sleepTimerRemainingMs),
-                                    style = TimecodeTextStyle,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                    }
-
-                    Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("now_playing_menu_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Now Playing menu",
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Equalizer") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Equalizer,
-                                        contentDescription = null,
-                                        tint = if (equalizerEnabled) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                },
-                                trailingIcon = {
-                                    Text(
-                                        text = if (equalizerEnabled) "On" else "Off",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (equalizerEnabled) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenEqualizer()
-                                },
-                                modifier = Modifier.testTag("now_playing_menu_equalizer"),
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Add to playlist") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onAddToPlaylist(song)
-                                },
-                                modifier = Modifier.testTag("now_playing_menu_add_to_playlist"),
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Sleep timer") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bedtime,
-                                        contentDescription = null,
-                                    )
-                                },
-                                trailingIcon = playbackState.sleepTimerRemainingMs?.let { remaining ->
-                                    {
-                                        Text(
-                                            text = formatSleepTimerRemaining(remaining),
-                                            style = TimecodeTextStyle,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    showSleepTimerSheet = true
-                                },
-                                modifier = Modifier.testTag("now_playing_menu_sleep_timer"),
-                            )
-                        }
-                    }
                 }
             }
 
+            Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Large rounded album artwork or synced lyrics
-            AnimatedContent(
-                targetState = showLyrics,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "nowPlayingArtworkOrLyrics",
+            // Large square artwork (no shadow, no rounded corners)
+            AlbumArtwork(
+                song = song,
                 modifier = Modifier
-                    .widthIn(max = 340.dp)
+                    .widthIn(max = 360.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
-            ) { lyricsVisible ->
-                if (lyricsVisible) {
-                    SyncedLyricsCard(
-                        lyricsState = lyricsState,
-                        positionStateFlow = positionStateFlow,
-                        onSeekTo = onSeekTo,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(artworkScale)
-                            .shadow(
-                                elevation = 20.dp,
-                                shape = RoundedCornerShape(26.dp),
-                                ambientColor = albumPalette.dominant,
-                                spotColor = albumPalette.vibrant,
-                            ),
-                    ) {
-                        AlbumArtwork(
-                            song = song,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = RoundedCornerShape(26.dp),
-                            iconSize = 72.dp,
-                            artworkSize = 340.dp,
-                            crossfade = true,
-                        )
-                    }
-                }
-            }
+                shape = RectangleShape,
+                iconSize = 64.dp,
+                artworkSize = 360.dp,
+                crossfade = false,
+            )
 
+            Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Title, artist, favorite heart
+            // Title, artist, subtle favorite toggle
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
@@ -400,7 +226,7 @@ fun NowPlayingScreen(
                     )
                     Text(
                         text = song.artist,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -411,37 +237,40 @@ fun NowPlayingScreen(
                     onClick = onToggleFavorite,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .scale(heartScale)
                         .testTag("now_playing_favorite_button"),
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
                         tint = if (isFavorite) {
-                            MaterialTheme.colorScheme.tertiary
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Seek bar and timestamps
-            NowPlayingSeekSection(
-                positionStateFlow = positionStateFlow,
-                onSeekTo = onSeekTo,
-            )
+            // Thin seek bar and timecodes
+            Box(modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+                NowPlayingSeekSection(
+                    positionStateFlow = positionStateFlow,
+                    onSeekTo = onSeekTo,
+                )
+            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
-            // Primary transport controls
+            // Five simple transport icons: shuffle, previous, play/pause, next, repeat
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 IconButton(
                     onClick = onToggleShuffle,
@@ -457,50 +286,49 @@ fun NowPlayingScreen(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onSkipPrevious,
                     modifier = Modifier
-                        .size(56.dp)
+                        .minimumInteractiveComponentSize()
                         .testTag("now_playing_previous_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous track",
-                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(32.dp),
                     )
                 }
 
-                FilledIconButton(
+                IconButton(
                     onClick = onTogglePlayPause,
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
                     modifier = Modifier
-                        .size(74.dp)
+                        .size(56.dp)
                         .testTag("now_playing_play_pause_button"),
                 ) {
                     Icon(
                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(38.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(40.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onSkipNext,
                     modifier = Modifier
-                        .size(56.dp)
+                        .minimumInteractiveComponentSize()
                         .testTag("now_playing_next_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
-                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(32.dp),
                     )
                 }
 
@@ -523,95 +351,58 @@ fun NowPlayingScreen(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Secondary actions: Playback Speed + Lyrics Toggle + Queue
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val isCustomSpeed = abs(playbackState.playbackSpeed - 1.0f) > 0.01f
-                FilledTonalButton(
-                    onClick = { showSpeedSheet = true },
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    colors = if (isCustomSpeed) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    },
-                    modifier = Modifier.testTag("now_playing_speed_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = formatPlaybackSpeed(playbackState.playbackSpeed),
-                        style = TimecodeTextStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = { showLyrics = !showLyrics },
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    colors = if (showLyrics) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    },
-                    modifier = Modifier.testTag("now_playing_lyrics_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Lyrics",
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = { showQueueSheet = true },
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.testTag("now_playing_queue_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Queue (${playbackState.queueItems.size})",
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showOverflowSheet) {
+        NowPlayingOverflowSheet(
+            queueCount = playbackState.queueItems.size,
+            playbackSpeed = playbackState.playbackSpeed,
+            equalizerEnabled = equalizerEnabled,
+            sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
+            onDismiss = { showOverflowSheet = false },
+            onOpenQueue = {
+                showOverflowSheet = false
+                showQueueSheet = true
+            },
+            onOpenLyrics = {
+                showOverflowSheet = false
+                showLyricsSheet = true
+            },
+            onOpenSpeed = {
+                showOverflowSheet = false
+                showSpeedSheet = true
+            },
+            onOpenEqualizer = {
+                showOverflowSheet = false
+                onOpenEqualizer()
+            },
+            onOpenSleepTimer = {
+                showOverflowSheet = false
+                showSleepTimerSheet = true
+            },
+            onAddToPlaylist = {
+                showOverflowSheet = false
+                onAddToPlaylist(song)
+            },
+        )
+    }
+
+    if (showLyricsSheet) {
+        LyricsBottomSheet(
+            song = song,
+            lyricsState = lyricsState,
+            positionStateFlow = positionStateFlow,
+            onSeekTo = onSeekTo,
+            onDismiss = { showLyricsSheet = false },
+        )
     }
 
     if (showSleepTimerSheet) {
@@ -657,49 +448,314 @@ private fun NowPlayingSeekSection(
     var scrubValue by remember { mutableFloatStateOf(0f) }
 
     val durationFloat = positionState.durationMs.coerceAtLeast(1L).toFloat()
-    val sliderPosition = if (isScrubbing) {
+    val currentPosFloat = if (isScrubbing) {
         scrubValue
     } else {
         positionState.currentPositionMs.toFloat().coerceIn(0f, durationFloat)
     }
 
-    Slider(
-        value = sliderPosition,
-        onValueChange = { newVal ->
-            isScrubbing = true
-            scrubValue = newVal
-        },
-        onValueChangeFinished = {
-            onSeekTo(scrubValue.toLong())
-            isScrubbing = false
-        },
-        valueRange = 0f..durationFloat,
-        colors = SliderDefaults.colors(
-            thumbColor = MaterialTheme.colorScheme.primary,
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-        ),
+    val latestDuration by rememberUpdatedState(durationFloat)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    var barWidthPx by remember { mutableIntStateOf(1) }
+
+    val activeColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Seek position"
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = currentPosFloat,
+                        range = 0f..durationFloat,
+                    )
+                    setProgress { target ->
+                        latestOnSeekTo(target.toLong().coerceIn(0L, latestDuration.toLong()))
+                        true
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                        latestOnSeekTo((frac * latestDuration).toLong())
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isScrubbing = true
+                            val frac = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                            scrubValue = frac * latestDuration
+                        },
+                        onDragEnd = {
+                            latestOnSeekTo(scrubValue.toLong())
+                            isScrubbing = false
+                        },
+                        onDragCancel = {
+                            isScrubbing = false
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                            scrubValue = frac * latestDuration
+                        },
+                    )
+                }
+                .testTag("now_playing_seek_bar"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val y = size.height / 2f
+                val strokePx = 2.dp.toPx()
+                val thumbRadius = 5.dp.toPx()
+                val fraction = (currentPosFloat / durationFloat).coerceIn(0f, 1f)
+                val activeEndX = (size.width * fraction).coerceIn(0f, size.width)
+
+                drawLine(
+                    color = trackColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round,
+                )
+                if (activeEndX > 0f) {
+                    drawLine(
+                        color = activeColor,
+                        start = Offset(0f, y),
+                        end = Offset(activeEndX, y),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                drawCircle(
+                    color = activeColor,
+                    radius = thumbRadius,
+                    center = Offset(activeEndX, y),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatDuration(currentPosFloat.toLong()),
+                style = TimecodeTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("now_playing_current_time"),
+            )
+            Text(
+                text = formatDuration(positionState.durationMs),
+                style = TimecodeTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("now_playing_total_time"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NowPlayingOverflowSheet(
+    queueCount: Int,
+    playbackSpeed: Float,
+    equalizerEnabled: Boolean,
+    sleepTimerRemainingMs: Long?,
+    onDismiss: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            OverflowMenuRow(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                label = "Queue",
+                trailingValue = "$queueCount",
+                isActive = false,
+                onClick = onOpenQueue,
+                testTag = "now_playing_queue_button",
+            )
+            OverflowMenuRow(
+                icon = Icons.Rounded.Lyrics,
+                label = "Lyrics",
+                trailingValue = null,
+                isActive = false,
+                onClick = onOpenLyrics,
+                testTag = "now_playing_lyrics_button",
+            )
+            OverflowMenuRow(
+                icon = Icons.Rounded.Speed,
+                label = "Playback speed",
+                trailingValue = formatPlaybackSpeed(playbackSpeed),
+                isActive = abs(playbackSpeed - 1.0f) > 0.01f,
+                onClick = onOpenSpeed,
+                testTag = "now_playing_speed_button",
+            )
+            OverflowMenuRow(
+                icon = Icons.Rounded.Equalizer,
+                label = "Equalizer",
+                trailingValue = if (equalizerEnabled) "On" else "Off",
+                isActive = equalizerEnabled,
+                onClick = onOpenEqualizer,
+                testTag = "now_playing_menu_equalizer",
+            )
+            OverflowMenuRow(
+                icon = Icons.Rounded.Bedtime,
+                label = "Sleep timer",
+                trailingValue = sleepTimerRemainingMs?.let(::formatSleepTimerRemaining) ?: "Off",
+                isActive = sleepTimerRemainingMs != null,
+                onClick = onOpenSleepTimer,
+                testTag = "now_playing_menu_sleep_timer",
+            )
+            OverflowMenuRow(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                label = "Add to playlist",
+                trailingValue = null,
+                isActive = false,
+                showDivider = false,
+                onClick = onAddToPlaylist,
+                testTag = "now_playing_menu_add_to_playlist",
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverflowMenuRow(
+    icon: ImageVector,
+    label: String,
+    trailingValue: String?,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    showDivider: Boolean = true,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("now_playing_seek_bar"),
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .clickable(onClick = onClick)
+            .testTag(testTag),
     ) {
-        Text(
-            text = formatDuration(sliderPosition.toLong()),
-            style = TimecodeTextStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("now_playing_current_time"),
-        )
-        Text(
-            text = formatDuration(positionState.durationMs),
-            style = TimecodeTextStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("now_playing_total_time"),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(21.dp),
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailingValue != null) {
+                Text(
+                    text = trailingValue,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(start = 61.dp, end = 24.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LyricsBottomSheet(
+    song: Song,
+    lyricsState: LyricsUiState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    onSeekTo: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 560.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = song.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            SyncedLyricsCard(
+                lyricsState = lyricsState,
+                positionStateFlow = positionStateFlow,
+                onSeekTo = onSeekTo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
     }
 }
 
@@ -716,6 +772,8 @@ private fun PlaybackSpeedBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -736,24 +794,17 @@ private fun PlaybackSpeedBottomSheet(
                     )
                     Text(
                         text = "Adjust tempo from 0.5x to 2.0x",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = formatPlaybackSpeed(currentSpeed),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                            .testTag("playback_speed_readout"),
-                    )
-                }
+                Text(
+                    text = formatPlaybackSpeed(currentSpeed),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("playback_speed_readout"),
+                )
             }
 
             Column {
@@ -765,6 +816,11 @@ private fun PlaybackSpeedBottomSheet(
                     },
                     valueRange = 0.5f..2.0f,
                     steps = 29,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("playback_speed_slider"),
@@ -792,20 +848,25 @@ private fun PlaybackSpeedBottomSheet(
             }
 
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(end = 4.dp),
             ) {
                 items(presets) { preset ->
                     val selected = abs(currentSpeed - preset) < 0.025f
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSpeedChange(preset) },
-                        label = { Text(formatPlaybackSpeed(preset)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    Text(
+                        text = formatPlaybackSpeed(preset),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         ),
-                        modifier = Modifier.testTag("playback_speed_chip_${preset}"),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .clickable { onSpeedChange(preset) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("playback_speed_chip_${preset}"),
                     )
                 }
             }
@@ -850,6 +911,8 @@ private fun SleepTimerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -861,66 +924,87 @@ private fun SleepTimerBottomSheet(
                     text = "Sleep Timer",
                     style = MaterialTheme.typography.titleLarge,
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 if (remainingMs != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Pauses playback in ${formatSleepTimerRemaining(remainingMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 } else {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Automatically pause audio after a set duration.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
             options.forEach { minutes ->
                 val isSelected = selectedMinutes == minutes
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "$minutes minutes",
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    },
-                    leadingContent = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectMinutes(minutes) }
+                        .testTag("sleep_timer_option_$minutes"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Bedtime,
                             contentDescription = null,
                             tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
-                    },
-                    modifier = Modifier
-                        .clickable { onSelectMinutes(minutes) }
-                        .testTag("sleep_timer_option_$minutes"),
-                )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = "$minutes minutes",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            ),
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(start = 60.dp, end = 24.dp),
+                    )
+                }
             }
 
             if (remainingMs != null) {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Turn off timer",
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.TimerOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    },
+                Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clickable { onSelectMinutes(null) }
+                        .padding(horizontal = 24.dp, vertical = 15.dp)
                         .testTag("sleep_timer_off"),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TimerOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = "Turn off timer",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }

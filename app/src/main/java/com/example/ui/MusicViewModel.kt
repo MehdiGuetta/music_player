@@ -377,7 +377,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playQueue(songs: List<Song>, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
         val queue = if (shuffle) songs.shuffled() else songs
-        playbackController.playSongs(queue, 0)
+        playbackController.playSongs(queue, 0, shuffleEnabled = false)
     }
 
     fun togglePlayPause() = playbackController.togglePlayPause()

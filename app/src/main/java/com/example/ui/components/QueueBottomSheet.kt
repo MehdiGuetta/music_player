@@ -29,7 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -45,9 +44,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -56,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.playback.QueueSongItem
-import com.example.ui.theme.TimecodeTextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,34 +77,37 @@ fun QueueBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 20.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Playing Queue",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${queueItems.size} track${if (queueItems.size == 1) "" else "s"} • Drag handle to reorder, swipe to remove",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = "Queue",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${queueItems.size} track${if (queueItems.size == 1) "" else "s"} · Drag to reorder, swipe to remove",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
 
             if (queueItems.isEmpty()) {
                 Column(
@@ -122,17 +120,17 @@ fun QueueBottomSheet(
                         imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(32.dp),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "Queue is empty",
                         style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             } else {
                 val currentQueueIndexState = rememberUpdatedState(currentQueueIndex)
-                val isPlayingState = rememberUpdatedState(isPlaying)
 
                 LazyColumn(
                     state = lazyListState,
@@ -140,8 +138,7 @@ fun QueueBottomSheet(
                         .fillMaxWidth()
                         .heightIn(max = 440.dp)
                         .testTag("queue_list"),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
                     itemsIndexed(
                         items = queueItems,
@@ -149,9 +146,6 @@ fun QueueBottomSheet(
                     ) { index, item ->
                         val isCurrent by remember(index) {
                             derivedStateOf { currentQueueIndexState.value == index }
-                        }
-                        val isRowPlaying by remember(index) {
-                            derivedStateOf { currentQueueIndexState.value == index && isPlayingState.value }
                         }
                         val isDragged = draggedUid == item.uid
                         val currentIndexState by rememberUpdatedState(index)
@@ -176,20 +170,17 @@ fun QueueBottomSheet(
                                 .graphicsLayer {
                                     if (isDragged) {
                                         translationY = dragOffsetY
-                                        scaleX = 1.02f
-                                        scaleY = 1.02f
                                     }
                                 },
                             backgroundContent = {
                                 val bgColor = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) {
                                     MaterialTheme.colorScheme.errorContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                    MaterialTheme.colorScheme.surfaceContainerLow
                                 }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(14.dp))
                                         .background(bgColor)
                                         .padding(horizontal = 20.dp),
                                     contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
@@ -206,58 +197,33 @@ fun QueueBottomSheet(
                                 }
                             },
                         ) {
-                            val rowBg = when {
-                                isDragged -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            val rowBg = if (isDragged) {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            } else {
+                                MaterialTheme.colorScheme.background
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = rowBg,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        if (isDragged) {
-                                            Modifier.shadow(8.dp, RoundedCornerShape(14.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(rowBg)
                                     .clickable { onJumpToIndex(currentIndexState) }
                                     .testTag("queue_item_${index}_${item.song.id}"),
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                        .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(modifier = Modifier.size(46.dp)) {
-                                        AlbumArtwork(
-                                            song = item.song,
-                                            modifier = Modifier.size(46.dp),
-                                            shape = RoundedCornerShape(10.dp),
-                                            iconSize = 20.dp,
-                                            artworkSize = 46.dp,
-                                            crossfade = false,
-                                        )
-                                        if (isCurrent) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .matchParentSize()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.44f)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                PlayingEqualizerBars(
-                                                    isPlaying = isRowPlaying,
-                                                    color = Color.White,
-                                                )
-                                            }
-                                        }
-                                    }
+                                    AlbumArtwork(
+                                        song = item.song,
+                                        modifier = Modifier.size(40.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        iconSize = 18.dp,
+                                        artworkSize = 40.dp,
+                                        crossfade = false,
+                                    )
 
                                     Spacer(modifier = Modifier.width(12.dp))
 
@@ -267,8 +233,8 @@ fun QueueBottomSheet(
                                     ) {
                                         Text(
                                             text = item.song.title,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
                                             ),
                                             color = if (isCurrent) {
                                                 MaterialTheme.colorScheme.primary
@@ -278,29 +244,13 @@ fun QueueBottomSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = item.song.artist,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                            Text(
-                                                text = "•",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                            )
-                                            Text(
-                                                text = formatDuration(item.song.durationMs),
-                                                style = TimecodeTextStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
+                                        Text(
+                                            text = item.song.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
 
                                     Box(
@@ -367,6 +317,12 @@ fun QueueBottomSheet(
                                         )
                                     }
                                 }
+
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(start = 72.dp, end = 20.dp),
+                                )
                             }
                         }
                     }

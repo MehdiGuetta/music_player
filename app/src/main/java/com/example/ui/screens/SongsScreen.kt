@@ -22,10 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -40,19 +40,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,9 +62,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +73,6 @@ import com.example.data.local.LibrarySortPreferences
 import com.example.data.model.PlayedSongItem
 import com.example.data.model.Song
 import com.example.data.model.SortOption
-import com.example.ui.components.PlayHistoryHorizontalSection
 import com.example.ui.components.SongRowItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +104,7 @@ fun SongsScreen(
     onClearHistory: () -> Unit,
     onRefreshLibrary: () -> Unit,
     onSongClick: (Song) -> Unit,
-    onHistorySongClick: (Song, List<Song>) -> Unit,
+    onOpenRecentlyPlayed: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -124,11 +118,11 @@ fun SongsScreen(
     Column(
         modifier = modifier.fillMaxSize(),
     ) {
-        // Header
+        // Minimalist Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -138,29 +132,16 @@ fun SongsScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "$totalLibraryCount track${if (totalLibraryCount == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (isUsingSampleTracks) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Text(
-                                text = "Sample Library",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
+                val subtitleText = buildString {
+                    append("$totalLibraryCount track")
+                    if (totalLibraryCount != 1) append("s")
+                    if (isUsingSampleTracks) append(" · Sample")
                 }
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,6 +155,7 @@ fun SongsScreen(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Rescan device audio",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp),
                     )
                 }
                 IconButton(
@@ -186,74 +168,104 @@ fun SongsScreen(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Library settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
         }
 
-        // Search bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            singleLine = true,
-            placeholder = { Text("Search songs, artists, albums") },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.testTag("clear_search_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
-                        )
-                    }
-                }
-            },
-            shape = RoundedCornerShape(28.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .testTag("songs_search_input"),
-        )
-
-        // Sort controls + Quick Play/Shuffle
+        // Minimalist inline search field with thin bottom divider
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Search songs, artists, albums",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("songs_search_input"),
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                IconButton(
+                    onClick = { onSearchQueryChange("") },
+                    modifier = Modifier
+                        .size(32.dp)
+                        .testTag("clear_search_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+
+        // Sort controls + Play / Shuffle row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             LazyRow(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 items(SortOption.entries) { option ->
                     val selected = sortPreferences.sortOption == option
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectSortOption(option) },
-                        label = { Text(option.label) },
-                        modifier = Modifier.testTag("sort_chip_${option.name.lowercase()}"),
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .clickable { onSelectSortOption(option) }
+                            .padding(vertical = 8.dp)
+                            .testTag("sort_chip_${option.name.lowercase()}"),
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.width(6.dp))
 
             IconButton(
                 onClick = onToggleSortDirection,
@@ -269,49 +281,44 @@ fun SongsScreen(
                     },
                     contentDescription = if (sortPreferences.sortAscending) "Sort ascending" else "Sort descending",
                     tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-        }
 
-        if (songs.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FilledTonalButton(
+            if (songs.isNotEmpty()) {
+                IconButton(
                     onClick = onPlayAll,
-                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .minimumInteractiveComponentSize()
                         .testTag("songs_play_all_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = "Play all",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(21.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All")
                 }
-                FilledTonalButton(
+                IconButton(
                     onClick = onShuffleAll,
-                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .minimumInteractiveComponentSize()
                         .testTag("songs_shuffle_all_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = "Shuffle all",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Shuffle")
                 }
             }
         }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -328,7 +335,7 @@ fun SongsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
+                            CircularProgressIndicator(strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "Scanning device audio...",
@@ -384,74 +391,23 @@ fun SongsScreen(
                     }
                 }
                 else -> {
-                    val showHistorySections = searchQuery.isBlank() &&
+                    val showRecentlyPlayedEntry = searchQuery.isBlank() &&
                         (recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty())
                     val currentSongIdState = rememberUpdatedState(currentSongId)
                     val isPlayingState = rememberUpdatedState(isPlaying)
-                    val recentSongs = remember(recentlyPlayed) {
-                        recentlyPlayed.map { it.song }
-                    }
-                    val mostSongs = remember(mostPlayed) {
-                        mostPlayed.map { it.song }
-                    }
-                    val onRecentSongClick = remember(recentSongs, onHistorySongClick) {
-                        { song: Song -> onHistorySongClick(song, recentSongs) }
-                    }
-                    val onMostSongClick = remember(mostSongs, onHistorySongClick) {
-                        { song: Song -> onHistorySongClick(song, mostSongs) }
-                    }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 4.dp,
                             bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                         ),
                     ) {
-                        if (searchQuery.isBlank() && recentlyPlayed.isNotEmpty()) {
-                            item(key = "section_recently_played") {
-                                PlayHistoryHorizontalSection(
-                                    title = "Recently played",
-                                    icon = Icons.Rounded.History,
-                                    items = recentlyPlayed,
-                                    currentSongId = currentSongId,
-                                    isPlaying = isPlaying,
-                                    showPlayCountBadge = false,
-                                    sectionTestTag = "recently_played_section",
-                                    cardTestTagPrefix = "recently_played_card",
-                                    onSongClick = onRecentSongClick,
-                                )
-                            }
-                        }
-
-                        if (searchQuery.isBlank() && mostPlayed.isNotEmpty()) {
-                            item(key = "section_most_played") {
-                                PlayHistoryHorizontalSection(
-                                    title = "Most played",
-                                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                                    items = mostPlayed,
-                                    currentSongId = currentSongId,
-                                    isPlaying = isPlaying,
-                                    showPlayCountBadge = true,
-                                    sectionTestTag = "most_played_section",
-                                    cardTestTagPrefix = "most_played_card",
-                                    onSongClick = onMostSongClick,
-                                )
-                            }
-                        }
-
-                        if (showHistorySections) {
-                            item(key = "section_all_songs_header") {
-                                Text(
-                                    text = "All songs",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(
-                                        start = 20.dp,
-                                        end = 20.dp,
-                                        top = 12.dp,
-                                        bottom = 4.dp,
-                                    ),
+                        if (showRecentlyPlayedEntry) {
+                            item(key = "entry_recently_played") {
+                                RecentlyPlayedEntryRow(
+                                    count = recentlyPlayed.size,
+                                    latestTitle = recentlyPlayed.firstOrNull()?.song?.title,
+                                    onClick = onOpenRecentlyPlayed,
                                 )
                             }
                         }
@@ -493,6 +449,67 @@ fun SongsScreen(
             onSelectLyricsFolderUri = onSelectLyricsFolderUri,
             onClearHistory = onClearHistory,
             onDismiss = { showSettingsSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun RecentlyPlayedEntryRow(
+    count: Int,
+    latestTitle: String?,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("recently_played_entry"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Recently played",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val subtitle = when {
+                    latestTitle != null && count > 1 -> "$latestTitle · $count tracks"
+                    latestTitle != null -> latestTitle
+                    else -> "View listening history"
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open recently played",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
         )
     }
 }
@@ -544,237 +561,223 @@ private fun LibrarySettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text(
-                text = "Library Settings",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Customize your library, lyrics sources, and history.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onToggleHideShortAudio(!hideShortAudio) },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hide short audio",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Hide tracks shorter than 60 seconds such as voice notes and clips.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (hiddenShortAudioCount > 0) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "$hiddenShortAudioCount short track${if (hiddenShortAudioCount == 1) "" else "s"} currently hidden",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-
-                    Switch(
-                        checked = hideShortAudio,
-                        onCheckedChange = onToggleHideShortAudio,
-                        modifier = Modifier.testTag("hide_short_audio_switch"),
-                    )
-                }
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    text = "Library Settings",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Customize your library, lyrics sources, and history.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onToggleFetchLyricsOnline(!fetchLyricsOnline) },
+                    .clickable { onToggleHideShortAudio(!hideShortAudio) }
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Fetch lyrics online",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hide short audio",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Hide tracks shorter than 60 seconds such as voice notes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (hiddenShortAudioCount > 0) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Automatically look up synced or plain lyrics from LRCLIB and cache them offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "$hiddenShortAudioCount short track${if (hiddenShortAudioCount == 1) "" else "s"} hidden",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-
-                    Switch(
-                        checked = fetchLyricsOnline,
-                        onCheckedChange = onToggleFetchLyricsOnline,
-                        modifier = Modifier.testTag("fetch_lyrics_online_switch"),
-                    )
                 }
+                Switch(
+                    checked = hideShortAudio,
+                    onCheckedChange = onToggleHideShortAudio,
+                    modifier = Modifier.testTag("hide_short_audio_switch"),
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleFetchLyricsOnline(!fetchLyricsOnline) }
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Fetch lyrics online",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Look up synced or plain lyrics from LRCLIB and cache offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = fetchLyricsOnline,
+                    onCheckedChange = onToggleFetchLyricsOnline,
+                    modifier = Modifier.testTag("fetch_lyrics_online_switch"),
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .clickable {
                         val initialUri = lyricsFolderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
                         lyricsFolderLauncher.launch(initialUri)
                     }
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
                     .testTag("choose_lyrics_folder_setting"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Choose lyrics folder",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Choose lyrics folder",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Check .lrc files in this folder first before local or online lookup.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (folderDisplayLabel != null) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Check .lrc files in this folder first before local or online lookup.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Selected: $folderDisplayLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (folderDisplayLabel != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Selected: $folderDisplayLabel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
-
-                    if (lyricsFolderUri != null) {
-                        IconButton(
-                            onClick = {
-                                runCatching {
-                                    context.contentResolver.releasePersistableUriPermission(
-                                        Uri.parse(lyricsFolderUri),
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                    )
-                                }
-                                onSelectLyricsFolderUri(null)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("clear_lyrics_folder_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear lyrics folder",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = "Choose lyrics folder",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
                 }
+
+                if (lyricsFolderUri != null) {
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                context.contentResolver.releasePersistableUriPermission(
+                                    Uri.parse(lyricsFolderUri),
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                )
+                            }
+                            onSelectLyricsFolderUri(null)
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("clear_lyrics_folder_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear lyrics folder",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = "Choose lyrics folder",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
                     .clickable(enabled = hasPlayHistory) { showClearHistoryDialog = true }
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
                     .testTag("clear_history_setting"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Clear history",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (hasPlayHistory) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (hasPlayHistory) {
-                                "Reset Recently played and Most played history."
-                            } else {
-                                "Your play history is currently empty."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Clear play history",
-                        tint = if (hasPlayHistory) {
-                            MaterialTheme.colorScheme.error
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Clear history",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = if (hasPlayHistory) {
+                            MaterialTheme.colorScheme.onSurface
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                         },
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (hasPlayHistory) {
+                            "Reset Recently played and Most played history."
+                        } else {
+                            "Your play history is currently empty."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+
+                Icon(
+                    imageVector = Icons.Rounded.DeleteSweep,
+                    contentDescription = "Clear play history",
+                    tint = if (hasPlayHistory) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    },
+                )
             }
         }
     }
@@ -782,23 +785,20 @@ private fun LibrarySettingsSheet(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = MaterialTheme.colorScheme.background,
             title = { Text("Clear history?") },
             text = {
                 Text("This removes all tracks from Recently played and Most played. Your songs and playlists will remain untouched.")
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
                         showClearHistoryDialog = false
                         onClearHistory()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
                     modifier = Modifier.testTag("confirm_clear_history_button"),
                 ) {
-                    Text("Clear")
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -840,36 +840,28 @@ fun EmptyLibraryState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(72.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             if (actionLabel != null && onAction != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 TextButton(onClick = onAction) {
                     Text(actionLabel)
                 }

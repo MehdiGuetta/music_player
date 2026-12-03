@@ -11,8 +11,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -44,14 +42,18 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -97,11 +100,15 @@ import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PermissionScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.RecentlyPlayedScreen
 import com.example.ui.screens.SongsScreen
 import kotlinx.serialization.Serializable
 
 @Serializable
 data object SongsRoute
+
+@Serializable
+data object RecentlyPlayedRoute
 
 @Serializable
 data object AlbumsRoute
@@ -327,6 +334,9 @@ fun ResonanceApp(
     }
     val onCreatePlaylist = remember(viewModel) { { name: String -> viewModel.createPlaylist(name) } }
     val onNavigateBack = remember(navController) { { navController.popBackStack(); Unit } }
+    val onOpenRecentlyPlayed = remember(navController) {
+        { navController.navigate(RecentlyPlayedRoute) }
+    }
     val onOpenAlbum = remember(navController) {
         { album: AlbumGroup -> navController.navigate(AlbumDetailRoute(album.key)) }
     }
@@ -337,10 +347,27 @@ fun ResonanceApp(
         { playlist: Playlist -> navController.navigate(PlaylistDetailRoute(playlist.id)) }
     }
 
+    val navBarItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = Color.Transparent,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    val navRailItemColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = Color.Transparent,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.statusBars,
             bottomBar = {
                 if (!useNavigationRail) {
@@ -366,12 +393,21 @@ fun ResonanceApp(
                             }
                         }
 
+                        if (playbackState.currentSong == null) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
+
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            containerColor = MaterialTheme.colorScheme.background,
+                            tonalElevation = 0.dp,
                         ) {
                             tabs.forEach { tab ->
                                 val selected = when (tab.route) {
-                                    is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true
+                                    is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
+                                        currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
                                     is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
                                         currentDestination?.hasRoute<AlbumDetailRoute>() == true
                                     is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
@@ -384,6 +420,7 @@ fun ResonanceApp(
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { navigateToTab(tab.route) },
+                                    colors = navBarItemColors,
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -413,7 +450,7 @@ fun ResonanceApp(
             ) {
                 if (useNavigationRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier
                             .fillMaxHeight()
                             .navigationBarsPadding(),
@@ -421,7 +458,8 @@ fun ResonanceApp(
                         Spacer(modifier = Modifier.padding(top = 12.dp))
                         tabs.forEach { tab ->
                             val selected = when (tab.route) {
-                                is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true
+                                is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
+                                    currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
                                 is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
                                     currentDestination?.hasRoute<AlbumDetailRoute>() == true
                                 is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
@@ -434,6 +472,7 @@ fun ResonanceApp(
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
+                                colors = navRailItemColors,
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -452,12 +491,16 @@ fun ResonanceApp(
                             )
                         }
                     }
+                    VerticalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     val contentBottomPadding = PaddingValues(
                         bottom = if (useNavigationRail && playbackState.currentSong != null) {
-                            92.dp
+                            76.dp
                         } else {
                             innerPadding.calculateBottomPadding()
                         },
@@ -505,13 +548,32 @@ fun ResonanceApp(
                                 onClearHistory = viewModel::clearPlayHistory,
                                 onRefreshLibrary = onRefreshLibrary,
                                 onSongClick = onSongsClick,
-                                onHistorySongClick = onHistorySongClick,
+                                onOpenRecentlyPlayed = onOpenRecentlyPlayed,
                                 onPlayAll = onPlayAllSongs,
                                 onShuffleAll = onShuffleAllSongs,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = onAddToPlaylistRequest,
+                            )
+                        }
+
+                        composable<RecentlyPlayedRoute> {
+                            RecentlyPlayedScreen(
+                                recentlyPlayed = recentlyPlayedSongs,
+                                mostPlayed = mostPlayedSongs,
+                                currentSongId = playbackState.currentSong?.id,
+                                isPlaying = playbackState.isPlaying,
+                                favoriteIds = favoriteIds,
+                                bottomContentPadding = contentBottomPadding,
+                                onBack = onNavigateBack,
+                                onSongClick = onHistorySongClick,
+                                onPlayAll = viewModel::playQueue,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = onAddToPlaylistRequest,
+                                onClearHistory = viewModel::clearPlayHistory,
                             )
                         }
 
@@ -709,8 +771,7 @@ fun ResonanceApp(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 8.dp),
+                                .navigationBarsPadding(),
                         ) {
                             playbackState.currentSong?.let { activeSong ->
                                 MiniPlayerBar(
@@ -731,14 +792,8 @@ fun ResonanceApp(
         // Full-screen Now Playing overlay
         AnimatedVisibility(
             visible = showNowPlaying && playbackState.currentSong != null,
-            enter = slideInVertically(
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                initialOffsetY = { it },
-            ) + fadeIn(),
-            exit = slideOutVertically(
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                targetOffsetY = { it },
-            ) + fadeOut(),
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         ) {
             val currentSong = playbackState.currentSong
             if (currentSong != null) {
@@ -773,14 +828,8 @@ fun ResonanceApp(
         // Full-screen Equalizer overlay opened from Now Playing menu
         AnimatedVisibility(
             visible = showEqualizer,
-            enter = slideInHorizontally(
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                initialOffsetX = { it },
-            ) + fadeIn(),
-            exit = slideOutHorizontally(
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                targetOffsetX = { it },
-            ) + fadeOut(),
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
         ) {
             EqualizerScreen(
                 state = equalizerState,

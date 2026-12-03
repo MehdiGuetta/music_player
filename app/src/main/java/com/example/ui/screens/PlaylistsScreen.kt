@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +24,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Playlist
@@ -69,7 +70,7 @@ fun PlaylistsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -81,14 +82,13 @@ fun PlaylistsScreen(
                 )
                 Text(
                     text = "${playlists.size} playlist${if (playlists.size == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            FilledTonalButton(
+            TextButton(
                 onClick = { showCreateDialog = true },
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.testTag("create_playlist_button"),
             ) {
                 Icon(
@@ -96,16 +96,21 @@ fun PlaylistsScreen(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("New Playlist")
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("New")
             }
         }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
 
         if (playlists.isEmpty()) {
             EmptyLibraryState(
                 icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 title = "Create your first playlist",
-                subtitle = "Group your favorite local tracks into custom mixes for workouts, focus, or late-night drives.",
+                subtitle = "Group your favorite local tracks into custom mixes.",
                 actionLabel = "Create Playlist",
                 onAction = { showCreateDialog = true },
             )
@@ -116,16 +121,12 @@ fun PlaylistsScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(playlists, key = { it.id }) { playlist ->
                     val coverSong = playlist.songIds.firstNotNullOfOrNull { songsById[it] }
-                    PlaylistCard(
+                    PlaylistRowItem(
                         playlist = playlist,
                         coverSong = coverSong,
                         onClick = onOpenPlaylist,
@@ -175,7 +176,7 @@ fun PlaylistsScreen(
 }
 
 @Composable
-private fun PlaylistCard(
+private fun PlaylistRowItem(
     playlist: Playlist,
     coverSong: Song?,
     onClick: (Playlist) -> Unit,
@@ -184,42 +185,40 @@ private fun PlaylistCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
             .clickable { onClick(playlist) }
             .testTag("playlist_card_${playlist.id}"),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (coverSong != null) {
                 AlbumArtwork(
                     song = coverSong,
-                    modifier = Modifier.size(62.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    artworkSize = 62.dp,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    artworkSize = 44.dp,
                     crossfade = false,
                 )
             } else {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(62.dp),
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 
@@ -227,18 +226,18 @@ private fun PlaylistCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = playlist.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "${playlist.songIds.size} track${if (playlist.songIds.size == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -254,11 +253,13 @@ private fun PlaylistCard(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "Playlist options for ${playlist.name}",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     DropdownMenuItem(
                         text = { Text("Rename") },
@@ -279,5 +280,11 @@ private fun PlaylistCard(
                 }
             }
         }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(start = 78.dp, end = 20.dp),
+        )
     }
 }

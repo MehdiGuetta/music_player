@@ -21,6 +21,7 @@ import com.example.data.model.LrcParser
 import com.example.data.model.LyricsContent
 import com.example.data.model.Playlist
 import com.example.data.model.Song
+import com.example.data.model.parseMediaStoreTrack
 import com.example.data.remote.LrcLibClient
 import com.example.data.remote.LrcLibFetchResult
 import java.io.File
@@ -94,6 +95,7 @@ class MusicRepository(
             add(MediaStore.Audio.Media.ALBUM_ID)
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -118,6 +120,7 @@ class MusicRepository(
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -145,6 +148,12 @@ class MusicRepository(
                     val albumId = cursor.getLong(albumIdCol)
                     val durationMs = cursor.getLong(durationCol)
                     val dateAdded = cursor.getLong(dateAddedCol)
+                    val rawTrack = if (trackCol >= 0 && !cursor.isNull(trackCol)) {
+                        cursor.getInt(trackCol)
+                    } else {
+                        0
+                    }
+                    val trackTag = parseMediaStoreTrack(rawTrack)
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol) else null
@@ -170,6 +179,8 @@ class MusicRepository(
                             filePath = filePath,
                             relativePath = relativePath,
                             displayName = displayName,
+                            trackNumber = trackTag.trackNumber,
+                            discNumber = trackTag.discNumber,
                         )
                     )
                 }

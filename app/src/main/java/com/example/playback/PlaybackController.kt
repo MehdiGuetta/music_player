@@ -141,11 +141,20 @@ class PlaybackController(
         tryRestoreLastPlayed()
     }
 
-    fun playSongs(songs: List<Song>, startIndex: Int = 0) {
+    fun playSongs(songs: List<Song>, startIndex: Int = 0, shuffleEnabled: Boolean? = null) {
         if (songs.isEmpty()) return
         val controller = mediaController ?: return
         val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
         val mediaItems = songs.map { it.toMediaItem() }
+
+        if (shuffleEnabled != null) {
+            if (controller.shuffleModeEnabled != shuffleEnabled) {
+                controller.shuffleModeEnabled = shuffleEnabled
+                scope.launch(Dispatchers.IO) {
+                    preferencesRepository.saveShuffleEnabled(shuffleEnabled)
+                }
+            }
+        }
 
         controller.setMediaItems(mediaItems, safeIndex, 0L)
         controller.prepare()
@@ -159,6 +168,7 @@ class PlaybackController(
                 },
                 currentQueueIndex = safeIndex,
                 currentSong = songs[safeIndex],
+                shuffleEnabled = shuffleEnabled ?: controller.shuffleModeEnabled,
             )
         }
         _positionState.value = PlaybackPositionState(

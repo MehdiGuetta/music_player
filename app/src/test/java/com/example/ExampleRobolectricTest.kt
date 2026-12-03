@@ -1,18 +1,25 @@
 package com.example
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
 import com.example.data.model.Song
+import com.example.data.model.TrackTag
 import com.example.data.model.filterShortAudioSongs
 import com.example.data.model.groupSongsIntoAlbums
 import com.example.data.model.groupSongsIntoArtists
+import com.example.data.model.parseMediaStoreTrack
 import com.example.data.repository.MusicRepository
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
-import android.net.Uri
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -24,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -192,5 +200,111 @@ class ExampleRobolectricTest {
         assertTrue(prefsRepo.hideShortAudioFlow.first())
         prefsRepo.saveHideShortAudio(false)
         assertFalse(prefsRepo.hideShortAudioFlow.first())
+    }
+
+    @Test
+    fun `parseMediaStoreTrack extracts disc and track numbers`() {
+        assertEquals(TrackTag(discNumber = 1, trackNumber = 1), parseMediaStoreTrack(1001))
+        assertEquals(TrackTag(discNumber = 2, trackNumber = 12), parseMediaStoreTrack(2012))
+        assertEquals(TrackTag(discNumber = null, trackNumber = 7), parseMediaStoreTrack(7))
+        assertEquals(TrackTag(discNumber = 1, trackNumber = null), parseMediaStoreTrack(1000))
+        assertEquals(TrackTag(discNumber = null, trackNumber = null), parseMediaStoreTrack(0))
+        assertEquals(TrackTag(discNumber = null, trackNumber = null), parseMediaStoreTrack(-1))
+    }
+
+    @Test
+    fun `album songs sort by disc then track then title with untagged songs last`() {
+        fun song(id: String, title: String, disc: Int?, track: Int?) = Song(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Double LP",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            trackNumber = track,
+            discNumber = disc,
+        )
+
+        val input = listOf(
+            song("d2t1", "Disc Two Opener", disc = 2, track = 1),
+            song("untagged_z", "Zeta Bonus", disc = null, track = null),
+            song("d1t2_b", "Beta", disc = 1, track = 2),
+            song("untagged_a", "Alpha Bonus", disc = null, track = null),
+            song("d1t1", "Overture", disc = 1, track = 1),
+            song("d1t2_a", "Aardvark", disc = 1, track = 2),
+            song("d1t10", "Finale", disc = 1, track = 10),
+        )
+
+        val album = groupSongsIntoAlbums(input).single()
+        assertEquals(
+            listOf("d1t1", "d1t2_a", "d1t2_b", "d1t10", "d2t1", "untagged_a", "untagged_z"),
+            album.songs.map { it.id },
+        )
+        assertEquals(1, album.songs.first().trackNumber)
+    }
+
+    @Test
+    fun `scanLibrary reads TRACK column from MediaStore and sorts album starting at track 1`() = runTest {
+        val provider = object : ContentProvider() {
+            override fun onCreate(): Boolean = true
+            override fun query(
+                uri: Uri,
+                projection: Array<out String>?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+                sortOrder: String?,
+            ): Cursor {
+                val cols = projection ?: arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.ALBUM_ID,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.DATE_ADDED,
+                    MediaStore.Audio.Media.TRACK,
+                )
+                val cursor = MatrixCursor(cols)
+                fun addRow(id: Long, title: String, track: Int) {
+                    val row = cols.map<String, Any?> { col ->
+                        when (col) {
+                            MediaStore.Audio.Media._ID -> id
+                            MediaStore.Audio.Media.TITLE -> title
+                            MediaStore.Audio.Media.ARTIST -> "Band"
+                            MediaStore.Audio.Media.ALBUM -> "Anthology"
+                            MediaStore.Audio.Media.ALBUM_ID -> 10L
+                            MediaStore.Audio.Media.DURATION -> 200_000L
+                            MediaStore.Audio.Media.DATE_ADDED -> 1_700_000_000L
+                            MediaStore.Audio.Media.TRACK -> track
+                            else -> null
+                        }
+                    }.toTypedArray()
+                    cursor.addRow(row)
+                }
+                addRow(1L, "Track Two Disc Two", 2002)
+                addRow(2L, "Hidden Track", 0)
+                addRow(3L, "Opening Track", 1001)
+                return cursor
+            }
+
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        }
+        provider.onCreate()
+        ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, provider)
+
+        val result = repository.scanLibrary()
+        assertFalse(result.isUsingSampleTracks)
+        val album = groupSongsIntoAlbums(result.songs).single()
+        assertEquals(listOf("Opening Track", "Track Two Disc Two", "Hidden Track"), album.songs.map { it.title })
+        assertEquals(1, album.songs[0].discNumber)
+        assertEquals(1, album.songs[0].trackNumber)
+        assertEquals(2, album.songs[1].discNumber)
+        assertEquals(2, album.songs[1].trackNumber)
+        assertEquals(null, album.songs[2].trackNumber)
     }
 }
