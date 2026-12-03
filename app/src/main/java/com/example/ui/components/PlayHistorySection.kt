@@ -21,6 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +78,9 @@ fun PlayHistoryHorizontalSection(
             )
         }
 
+        val currentSongIdState = rememberUpdatedState(currentSongId)
+        val isPlayingState = rememberUpdatedState(isPlaying)
+
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -82,13 +89,18 @@ fun PlayHistoryHorizontalSection(
                 items = items,
                 key = { "${cardTestTagPrefix}_${it.song.id}" },
             ) { entry ->
-                val isActive = entry.song.id == currentSongId
+                val isActive by remember(entry.song.id) {
+                    derivedStateOf { currentSongIdState.value == entry.song.id }
+                }
+                val isRowPlaying by remember(entry.song.id) {
+                    derivedStateOf { currentSongIdState.value == entry.song.id && isPlayingState.value }
+                }
                 HistorySongCard(
                     item = entry,
                     isActive = isActive,
-                    isPlaying = isActive && isPlaying,
+                    isPlaying = isRowPlaying,
                     showPlayCountBadge = showPlayCountBadge,
-                    onClick = { onSongClick(entry.song) },
+                    onClick = onSongClick,
                     modifier = Modifier.testTag("${cardTestTagPrefix}_${entry.song.id}"),
                 )
             }
@@ -102,14 +114,14 @@ private fun HistorySongCard(
     isActive: Boolean,
     isPlaying: Boolean,
     showPlayCountBadge: Boolean,
-    onClick: () -> Unit,
+    onClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .width(132.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable { onClick(item.song) }
             .padding(4.dp),
     ) {
         Box(modifier = Modifier.size(124.dp)) {
@@ -118,6 +130,8 @@ private fun HistorySongCard(
                 modifier = Modifier.size(124.dp),
                 shape = RoundedCornerShape(16.dp),
                 iconSize = 36.dp,
+                artworkSize = 124.dp,
+                crossfade = false,
             )
 
             if (isActive) {

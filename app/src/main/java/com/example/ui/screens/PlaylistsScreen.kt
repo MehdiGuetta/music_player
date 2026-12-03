@@ -110,6 +110,9 @@ fun PlaylistsScreen(
                 onAction = { showCreateDialog = true },
             )
         } else {
+            val onRenameRequested = remember { { playlist: Playlist -> renamingPlaylist = playlist } }
+            val onDeleteRequested = remember { { playlist: Playlist -> deletingPlaylist = playlist } }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -125,9 +128,9 @@ fun PlaylistsScreen(
                     PlaylistCard(
                         playlist = playlist,
                         coverSong = coverSong,
-                        onClick = { onOpenPlaylist(playlist) },
-                        onRename = { renamingPlaylist = playlist },
-                        onDelete = { deletingPlaylist = playlist },
+                        onClick = onOpenPlaylist,
+                        onRename = onRenameRequested,
+                        onDelete = onDeleteRequested,
                     )
                 }
             }
@@ -175,9 +178,9 @@ fun PlaylistsScreen(
 private fun PlaylistCard(
     playlist: Playlist,
     coverSong: Song?,
-    onClick: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
+    onClick: (Playlist) -> Unit,
+    onRename: (Playlist) -> Unit,
+    onDelete: (Playlist) -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -188,7 +191,7 @@ private fun PlaylistCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clickable { onClick(playlist) }
             .testTag("playlist_card_${playlist.id}"),
     ) {
         Row(
@@ -200,6 +203,8 @@ private fun PlaylistCard(
                     song = coverSong,
                     modifier = Modifier.size(62.dp),
                     shape = RoundedCornerShape(14.dp),
+                    artworkSize = 62.dp,
+                    crossfade = false,
                 )
             } else {
                 Surface(
@@ -260,7 +265,7 @@ private fun PlaylistCard(
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            onRename()
+                            onRename(playlist)
                         },
                     )
                     DropdownMenuItem(
@@ -268,7 +273,7 @@ private fun PlaylistCard(
                         leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            onDelete()
+                            onDelete(playlist)
                         },
                     )
                 }

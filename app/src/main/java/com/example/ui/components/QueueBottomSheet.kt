@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -37,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +131,9 @@ fun QueueBottomSheet(
                     )
                 }
             } else {
+                val currentQueueIndexState = rememberUpdatedState(currentQueueIndex)
+                val isPlayingState = rememberUpdatedState(isPlaying)
+
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
@@ -144,7 +147,12 @@ fun QueueBottomSheet(
                         items = queueItems,
                         key = { _, item -> item.uid },
                     ) { index, item ->
-                        val isCurrent = index == currentQueueIndex
+                        val isCurrent by remember(index) {
+                            derivedStateOf { currentQueueIndexState.value == index }
+                        }
+                        val isRowPlaying by remember(index) {
+                            derivedStateOf { currentQueueIndexState.value == index && isPlayingState.value }
+                        }
                         val isDragged = draggedUid == item.uid
                         val currentIndexState by rememberUpdatedState(index)
 
@@ -159,17 +167,11 @@ fun QueueBottomSheet(
                             },
                         )
 
-                        val itemPlacementModifier = if (!isDragged) {
-                            Modifier.animateItem()
-                        } else {
-                            Modifier
-                        }
-
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = draggedUid == null,
                             enableDismissFromEndToStart = draggedUid == null,
-                            modifier = itemPlacementModifier
+                            modifier = Modifier
                                 .zIndex(if (isDragged) 1f else 0f)
                                 .graphicsLayer {
                                     if (isDragged) {
@@ -179,14 +181,11 @@ fun QueueBottomSheet(
                                     }
                                 },
                             backgroundContent = {
-                                val bgColor by animateColorAsState(
-                                    targetValue = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) {
-                                        MaterialTheme.colorScheme.errorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    label = "queueSwipeBg",
-                                )
+                                val bgColor = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -207,14 +206,11 @@ fun QueueBottomSheet(
                                 }
                             },
                         ) {
-                            val rowBg by animateColorAsState(
-                                targetValue = when {
-                                    isDragged -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                    isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                    else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                                label = "queueRowBg",
-                            )
+                            val rowBg = when {
+                                isDragged -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            }
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -244,6 +240,8 @@ fun QueueBottomSheet(
                                             modifier = Modifier.size(46.dp),
                                             shape = RoundedCornerShape(10.dp),
                                             iconSize = 20.dp,
+                                            artworkSize = 46.dp,
+                                            crossfade = false,
                                         )
                                         if (isCurrent) {
                                             Box(
@@ -254,7 +252,7 @@ fun QueueBottomSheet(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 PlayingEqualizerBars(
-                                                    isPlaying = isPlaying,
+                                                    isPlaying = isRowPlaying,
                                                     color = Color.White,
                                                 )
                                             }

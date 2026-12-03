@@ -3,6 +3,7 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -27,19 +28,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+@Immutable
 data class QueueSongItem(
     val uid: String,
     val song: Song,
 )
 
+@Immutable
+data class PlaybackPositionState(
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
+@Immutable
 data class PlaybackUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
     val queueItems: List<QueueSongItem> = emptyList(),
     val currentQueueIndex: Int = -1,
     val isPlaying: Boolean = false,
-    val currentPositionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
     val playbackSpeed: Float = 1.0f,
@@ -57,6 +64,9 @@ class PlaybackController(
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    private val _positionState = MutableStateFlow(PlaybackPositionState())
+    val positionState: StateFlow<PlaybackPositionState> = _positionState.asStateFlow()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
@@ -65,6 +75,8 @@ class PlaybackController(
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var lastPersistedTimeMs = 0L
+    private var isAppInForeground = true
+    private var isNowPlayingVisible = false
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -72,9 +84,10 @@ class PlaybackController(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            syncFromPlayer(mediaController ?: return)
+            val controller = mediaController ?: return
+            syncFromPlayer(controller)
             if (isPlaying) {
-                startPositionTicker()
+                updatePositionTicker()
             } else {
                 stopPositionTicker()
                 persistPositionNow()
@@ -115,9 +128,7 @@ class PlaybackController(
                     _uiState.update { it.copy(isConnected = true) }
                     syncFromPlayer(controller)
                     tryRestoreLastPlayed()
-                    if (controller.isPlaying) {
-                        startPositionTicker()
-                    }
+                    updatePositionTicker()
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -148,10 +159,12 @@ class PlaybackController(
                 },
                 currentQueueIndex = safeIndex,
                 currentSong = songs[safeIndex],
-                currentPositionMs = 0L,
-                durationMs = songs[safeIndex].durationMs,
             )
         }
+        _positionState.value = PlaybackPositionState(
+            currentPositionMs = 0L,
+            durationMs = songs[safeIndex].durationMs.coerceAtLeast(0L),
+        )
         persistSnapshotNow()
     }
 
@@ -225,9 +238,15 @@ class PlaybackController(
 
     fun seekTo(positionMs: Long) {
         val controller = mediaController ?: return
-        val clamped = positionMs.coerceIn(0L, controller.duration.coerceAtLeast(0L))
+        val duration = controller.duration.let {
+            if (it > 0L) it else (_uiState.value.currentSong?.durationMs ?: 0L)
+        }
+        val clamped = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
         controller.seekTo(clamped)
-        _uiState.update { it.copy(currentPositionMs = clamped) }
+        _positionState.value = PlaybackPositionState(
+            currentPositionMs = clamped,
+            durationMs = duration.coerceAtLeast(0L),
+        )
         persistPositionNow()
     }
 
@@ -329,6 +348,26 @@ class PlaybackController(
         }
     }
 
+    fun setAppInForeground(inForeground: Boolean) {
+        if (isAppInForeground == inForeground) return
+        isAppInForeground = inForeground
+        if (inForeground) {
+            mediaController?.let { updatePositionFromController(it) }
+        }
+        updatePositionTicker()
+    }
+
+    fun setNowPlayingVisible(visible: Boolean) {
+        if (isNowPlayingVisible == visible) return
+        isNowPlayingVisible = visible
+        if (visible) {
+            mediaController?.let { updatePositionFromController(it) }
+        }
+        if (isAppInForeground && mediaController?.isPlaying == true) {
+            restartPositionTicker()
+        }
+    }
+
     fun release() {
         persistPositionNow()
         stopPositionTicker()
@@ -398,36 +437,54 @@ class PlaybackController(
                 queueItems = resolvedQueueItems,
                 currentQueueIndex = currentIdx,
                 isPlaying = player.isPlaying,
-                currentPositionMs = position,
-                durationMs = duration,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toOption(),
                 playbackSpeed = player.playbackParameters.speed.coerceIn(0.5f, 2.0f),
             )
         }
+        _positionState.value = PlaybackPositionState(
+            currentPositionMs = position,
+            durationMs = duration.coerceAtLeast(0L),
+        )
+    }
+
+    private fun updatePositionFromController(player: Player) {
+        val rawDuration = player.duration
+        val duration = if (rawDuration > 0L) rawDuration else (_uiState.value.currentSong?.durationMs ?: 0L)
+        val pos = player.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
+        _positionState.value = PlaybackPositionState(
+            currentPositionMs = pos,
+            durationMs = duration.coerceAtLeast(0L),
+        )
+    }
+
+    private fun updatePositionTicker() {
+        if (isAppInForeground && mediaController?.isPlaying == true) {
+            startPositionTicker()
+        } else {
+            stopPositionTicker()
+        }
+    }
+
+    private fun restartPositionTicker() {
+        stopPositionTicker()
+        updatePositionTicker()
     }
 
     private fun startPositionTicker() {
         if (positionTickerJob?.isActive == true) return
+        if (!isAppInForeground || mediaController?.isPlaying != true) return
         positionTickerJob = scope.launch {
-            while (isActive) {
+            while (isActive && isAppInForeground) {
                 val controller = mediaController ?: break
-                val duration = controller.duration.let {
-                    if (it > 0L) it else (_uiState.value.currentSong?.durationMs ?: 0L)
-                }
-                val pos = controller.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
-                _uiState.update {
-                    it.copy(
-                        currentPositionMs = pos,
-                        durationMs = duration,
-                    )
-                }
+                if (!controller.isPlaying) break
+                updatePositionFromController(controller)
                 val now = System.currentTimeMillis()
                 if (now - lastPersistedTimeMs > 3_000L) {
                     lastPersistedTimeMs = now
                     persistPositionNow()
                 }
-                delay(400L)
+                delay(tickerIntervalMs(isNowPlayingVisible))
             }
         }
     }
@@ -490,6 +547,12 @@ class PlaybackController(
 
     companion object {
         private const val EXTRA_QUEUE_UID = "resonance_queue_uid"
+        const val POSITION_TICK_NOW_PLAYING_MS = 250L
+        const val POSITION_TICK_DEFAULT_MS = 1_000L
+
+        fun tickerIntervalMs(nowPlayingVisible: Boolean): Long {
+            return if (nowPlayingVisible) POSITION_TICK_NOW_PLAYING_MS else POSITION_TICK_DEFAULT_MS
+        }
     }
 
     private fun Int.toOption(): RepeatModeOption = when (this) {

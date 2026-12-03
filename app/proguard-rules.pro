@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep kotlinx.serialization DTOs and type-safe navigation routes for R8
+-keepattributes *Annotation*,InnerClasses
+-keep,includedescriptorclasses class com.example.data.remote.LrcLibTrackDto** { *; }
+-keep,includedescriptorclasses class com.example.ui.*Route** { *; }
+

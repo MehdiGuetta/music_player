@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -34,6 +35,7 @@ data class EqualizerPreferences(
     val bassBoostStrength: Int = 0,
 )
 
+@Immutable
 data class LibrarySortPreferences(
     val sortOption: SortOption = SortOption.TITLE,
     val sortAscending: Boolean = true,

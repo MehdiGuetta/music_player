@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.LibrarySortPreferences
@@ -21,6 +22,7 @@ import com.example.data.repository.MusicRepository
 import com.example.playback.AudioEffectsManager
 import com.example.playback.EqualizerUiState
 import com.example.playback.PlaybackController
+import com.example.playback.PlaybackPositionState
 import com.example.playback.PlaybackUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LyricsUiState(
     val songId: String? = null,
     val syncedLines: List<LyricLine> = emptyList(),
@@ -211,6 +214,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
+
+    val playbackPositionState: StateFlow<PlaybackPositionState> = playbackController.positionState
 
     val equalizerState: StateFlow<EqualizerUiState> = audioEffectsManager.uiState
 
@@ -388,6 +393,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun cycleRepeatMode() = playbackController.cycleRepeatMode()
 
     fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
+
+    fun setAppInForeground(inForeground: Boolean) = playbackController.setAppInForeground(inForeground)
+
+    fun setNowPlayingVisible(visible: Boolean) = playbackController.setNowPlayingVisible(visible)
 
     fun setEqualizerEnabled(enabled: Boolean) = audioEffectsManager.setEnabled(enabled)
 

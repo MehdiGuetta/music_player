@@ -1,11 +1,10 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,38 +38,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LrcParser
+import com.example.data.model.LyricLine
+import com.example.playback.PlaybackPositionState
 import com.example.ui.LyricsUiState
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun SyncedLyricsCard(
     lyricsState: LyricsUiState,
-    currentPositionMs: Long,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val syncedLines = lyricsState.syncedLines
     val plainLines = lyricsState.plainLines
-    val activeLineIndex = remember(syncedLines, currentPositionMs) {
-        LrcParser.findActiveLineIndex(syncedLines, currentPositionMs)
-    }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(lyricsState.songId, syncedLines.isNotEmpty(), plainLines.isNotEmpty()) {
-        listState.scrollToItem(0)
-    }
-
-    LaunchedEffect(activeLineIndex, lyricsState.songId) {
-        if (activeLineIndex >= 0 && syncedLines.isNotEmpty() && !listState.isScrollInProgress) {
-            val viewportHeight = listState.layoutInfo.viewportSize.height
-            val centerOffset = if (viewportHeight > 0) -(viewportHeight / 3) else -160
-            listState.animateScrollToItem(
-                index = activeLineIndex,
-                scrollOffset = centerOffset,
-            )
-        }
-    }
-
     val cardColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
 
     Surface(
@@ -123,65 +107,22 @@ fun SyncedLyricsCard(
                     }
                 }
                 syncedLines.isNotEmpty() -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("now_playing_lyrics_list"),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 48.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        itemsIndexed(
-                            items = syncedLines,
-                            key = { index, line -> "${index}_${line.timestampMs}" },
-                        ) { index, line ->
-                            val isActive = index == activeLineIndex
-                            val textColor by animateColorAsState(
-                                targetValue = if (isActive) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.44f)
-                                },
-                                animationSpec = tween(durationMillis = 220),
-                                label = "lyricLineTextColor",
-                            )
-                            val rowBg by animateColorAsState(
-                                targetValue = if (isActive) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                } else {
-                                    Color.Transparent
-                                },
-                                animationSpec = tween(durationMillis = 220),
-                                label = "lyricLineBg",
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(rowBg)
-                                    .clickable { onSeekTo(line.timestampMs) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .testTag("lyric_line_$index"),
-                            ) {
-                                Text(
-                                    text = line.text,
-                                    style = if (isActive) {
-                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                    } else {
-                                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
-                                    },
-                                    color = textColor,
-                                )
-                            }
-                        }
-                    }
-
-                    LyricsEdgeGradients(cardColor = cardColor)
+                    SyncedLyricsList(
+                        songId = lyricsState.songId,
+                        syncedLines = syncedLines,
+                        positionStateFlow = positionStateFlow,
+                        onSeekTo = onSeekTo,
+                        cardColor = cardColor,
+                    )
                 }
                 else -> {
+                    val plainListState = rememberLazyListState()
+                    LaunchedEffect(lyricsState.songId) {
+                        plainListState.scrollToItem(0)
+                    }
+
                     LazyColumn(
-                        state = listState,
+                        state = plainListState,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("now_playing_plain_lyrics_list"),
@@ -217,7 +158,78 @@ fun SyncedLyricsCard(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.LyricsEdgeGradients(
+private fun BoxScope.SyncedLyricsList(
+    songId: String?,
+    syncedLines: List<LyricLine>,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    onSeekTo: (Long) -> Unit,
+    cardColor: Color,
+) {
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    val activeLineIndex by remember(syncedLines) {
+        derivedStateOf {
+            LrcParser.findActiveLineIndex(syncedLines, positionState.currentPositionMs)
+        }
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(songId) {
+        listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(activeLineIndex, songId) {
+        if (activeLineIndex >= 0 && syncedLines.isNotEmpty() && !listState.isScrollInProgress) {
+            val viewportHeight = listState.layoutInfo.viewportSize.height
+            val centerOffset = if (viewportHeight > 0) -(viewportHeight / 3) else -160
+            listState.animateScrollToItem(
+                index = activeLineIndex,
+                scrollOffset = centerOffset,
+            )
+        }
+    }
+
+    val activeTextColor = MaterialTheme.colorScheme.onSurface
+    val inactiveTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.44f)
+    val activeRowBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val activeTextStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+    val inactiveTextStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("now_playing_lyrics_list"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(
+            items = syncedLines,
+            key = { index, line -> "${index}_${line.timestampMs}" },
+        ) { index, line ->
+            val isActive = index == activeLineIndex
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isActive) activeRowBg else Color.Transparent)
+                    .clickable { onSeekTo(line.timestampMs) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("lyric_line_$index"),
+            ) {
+                Text(
+                    text = line.text,
+                    style = if (isActive) activeTextStyle else inactiveTextStyle,
+                    color = if (isActive) activeTextColor else inactiveTextColor,
+                )
+            }
+        }
+    }
+
+    LyricsEdgeGradients(cardColor = cardColor)
+}
+
+@Composable
+private fun BoxScope.LyricsEdgeGradients(
     cardColor: Color,
 ) {
     Box(

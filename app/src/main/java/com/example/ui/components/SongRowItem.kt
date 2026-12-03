@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,24 +49,21 @@ fun SongRowItem(
     isActive: Boolean,
     isPlaying: Boolean,
     isFavorite: Boolean,
-    onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onAddToPlaylist: () -> Unit,
+    onClick: (Song) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onAddToPlaylist: (Song) -> Unit,
     modifier: Modifier = Modifier,
-    onRemoveFromPlaylist: (() -> Unit)? = null,
+    onRemoveFromPlaylist: ((String) -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val containerColor by animateColorAsState(
-        targetValue = if (isActive) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        } else {
-            Color.Transparent
-        },
-        label = "songRowContainer",
-    )
+    val containerColor = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    } else {
+        Color.Transparent
+    }
 
     Row(
         modifier = modifier
@@ -75,7 +71,7 @@ fun SongRowItem(
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(containerColor)
-            .clickable(onClick = onClick)
+            .clickable { onClick(song) }
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -85,6 +81,8 @@ fun SongRowItem(
                 song = song,
                 modifier = Modifier.size(54.dp),
                 shape = RoundedCornerShape(12.dp),
+                artworkSize = 54.dp,
+                crossfade = false,
             )
             if (isActive) {
                 Box(
@@ -147,7 +145,7 @@ fun SongRowItem(
         }
 
         IconButton(
-            onClick = onToggleFavorite,
+            onClick = { onToggleFavorite(song.id) },
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .testTag("favorite_toggle_${song.id}"),
@@ -190,7 +188,7 @@ fun SongRowItem(
                     },
                     onClick = {
                         menuExpanded = false
-                        onPlayNext()
+                        onPlayNext(song)
                     },
                     modifier = Modifier.testTag("menu_play_next_${song.id}"),
                 )
@@ -204,7 +202,7 @@ fun SongRowItem(
                     },
                     onClick = {
                         menuExpanded = false
-                        onAddToQueue()
+                        onAddToQueue(song)
                     },
                     modifier = Modifier.testTag("menu_add_to_queue_${song.id}"),
                 )
@@ -218,7 +216,7 @@ fun SongRowItem(
                     },
                     onClick = {
                         menuExpanded = false
-                        onAddToPlaylist()
+                        onAddToPlaylist(song)
                     },
                 )
                 if (onRemoveFromPlaylist != null) {
@@ -232,7 +230,7 @@ fun SongRowItem(
                         },
                         onClick = {
                             menuExpanded = false
-                            onRemoveFromPlaylist()
+                            onRemoveFromPlaylist(song.id)
                         },
                     )
                 }

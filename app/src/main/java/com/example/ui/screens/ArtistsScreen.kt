@@ -77,7 +77,7 @@ fun ArtistsScreen(
                 items(artists, key = { it.key }) { artist ->
                     ArtistRowCard(
                         artist = artist,
-                        onClick = { onOpenArtist(artist) },
+                        onClick = onOpenArtist,
                     )
                 }
             }
@@ -88,7 +88,7 @@ fun ArtistsScreen(
 @Composable
 private fun ArtistRowCard(
     artist: ArtistGroup,
-    onClick: () -> Unit,
+    onClick: (ArtistGroup) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -97,7 +97,7 @@ private fun ArtistRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clickable { onClick(artist) }
             .testTag("artist_card_${artist.key}"),
     ) {
         Row(
@@ -109,6 +109,8 @@ private fun ArtistRowCard(
                 modifier = Modifier.size(62.dp),
                 shape = CircleShape,
                 iconSize = 26.dp,
+                artworkSize = 62.dp,
+                crossfade = false,
             )
 
             Spacer(modifier = Modifier.width(14.dp))

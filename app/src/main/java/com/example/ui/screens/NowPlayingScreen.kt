@@ -89,8 +89,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.Song
+import com.example.playback.PlaybackPositionState
 import com.example.playback.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
@@ -103,10 +105,12 @@ import com.example.ui.theme.TimecodeTextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     lyricsState: LyricsUiState,
     isFavorite: Boolean,
     equalizerEnabled: Boolean,
@@ -151,16 +155,6 @@ fun NowPlayingScreen(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "heartScale",
     )
-
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubValue by remember { mutableFloatStateOf(0f) }
-
-    val durationFloat = playbackState.durationMs.coerceAtLeast(1L).toFloat()
-    val sliderPosition = if (isScrubbing) {
-        scrubValue
-    } else {
-        playbackState.currentPositionMs.toFloat().coerceIn(0f, durationFloat)
-    }
 
     val surfaceColor = MaterialTheme.colorScheme.surface
     val backgroundBrush = Brush.verticalGradient(
@@ -358,7 +352,7 @@ fun NowPlayingScreen(
                 if (lyricsVisible) {
                     SyncedLyricsCard(
                         lyricsState = lyricsState,
-                        currentPositionMs = sliderPosition.toLong(),
+                        positionStateFlow = positionStateFlow,
                         onSeekTo = onSeekTo,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -379,6 +373,8 @@ fun NowPlayingScreen(
                             modifier = Modifier.fillMaxSize(),
                             shape = RoundedCornerShape(26.dp),
                             iconSize = 72.dp,
+                            artworkSize = 340.dp,
+                            crossfade = true,
                         )
                     }
                 }
@@ -434,44 +430,10 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // Seek bar and timestamps
-            Slider(
-                value = sliderPosition,
-                onValueChange = { newVal ->
-                    isScrubbing = true
-                    scrubValue = newVal
-                },
-                onValueChangeFinished = {
-                    onSeekTo(scrubValue.toLong())
-                    isScrubbing = false
-                },
-                valueRange = 0f..durationFloat,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("now_playing_seek_bar"),
+            NowPlayingSeekSection(
+                positionStateFlow = positionStateFlow,
+                onSeekTo = onSeekTo,
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatDuration(sliderPosition.toLong()),
-                    style = TimecodeTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("now_playing_current_time"),
-                )
-                Text(
-                    text = formatDuration(playbackState.durationMs),
-                    style = TimecodeTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("now_playing_total_time"),
-                )
-            }
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -681,6 +643,62 @@ fun NowPlayingScreen(
             onJumpToIndex = onJumpToQueueIndex,
             onMoveItem = onMoveQueueItem,
             onRemoveItem = onRemoveQueueItem,
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingSeekSection(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    onSeekTo: (Long) -> Unit,
+) {
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubValue by remember { mutableFloatStateOf(0f) }
+
+    val durationFloat = positionState.durationMs.coerceAtLeast(1L).toFloat()
+    val sliderPosition = if (isScrubbing) {
+        scrubValue
+    } else {
+        positionState.currentPositionMs.toFloat().coerceIn(0f, durationFloat)
+    }
+
+    Slider(
+        value = sliderPosition,
+        onValueChange = { newVal ->
+            isScrubbing = true
+            scrubValue = newVal
+        },
+        onValueChangeFinished = {
+            onSeekTo(scrubValue.toLong())
+            isScrubbing = false
+        },
+        valueRange = 0f..durationFloat,
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("now_playing_seek_bar"),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = formatDuration(sliderPosition.toLong()),
+            style = TimecodeTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("now_playing_current_time"),
+        )
+        Text(
+            text = formatDuration(positionState.durationMs),
+            style = TimecodeTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("now_playing_total_time"),
         )
     }
 }

@@ -60,9 +60,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -384,6 +386,20 @@ fun SongsScreen(
                 else -> {
                     val showHistorySections = searchQuery.isBlank() &&
                         (recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty())
+                    val currentSongIdState = rememberUpdatedState(currentSongId)
+                    val isPlayingState = rememberUpdatedState(isPlaying)
+                    val recentSongs = remember(recentlyPlayed) {
+                        recentlyPlayed.map { it.song }
+                    }
+                    val mostSongs = remember(mostPlayed) {
+                        mostPlayed.map { it.song }
+                    }
+                    val onRecentSongClick = remember(recentSongs, onHistorySongClick) {
+                        { song: Song -> onHistorySongClick(song, recentSongs) }
+                    }
+                    val onMostSongClick = remember(mostSongs, onHistorySongClick) {
+                        { song: Song -> onHistorySongClick(song, mostSongs) }
+                    }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -394,9 +410,6 @@ fun SongsScreen(
                     ) {
                         if (searchQuery.isBlank() && recentlyPlayed.isNotEmpty()) {
                             item(key = "section_recently_played") {
-                                val recentSongs = remember(recentlyPlayed) {
-                                    recentlyPlayed.map { it.song }
-                                }
                                 PlayHistoryHorizontalSection(
                                     title = "Recently played",
                                     icon = Icons.Rounded.History,
@@ -406,16 +419,13 @@ fun SongsScreen(
                                     showPlayCountBadge = false,
                                     sectionTestTag = "recently_played_section",
                                     cardTestTagPrefix = "recently_played_card",
-                                    onSongClick = { song -> onHistorySongClick(song, recentSongs) },
+                                    onSongClick = onRecentSongClick,
                                 )
                             }
                         }
 
                         if (searchQuery.isBlank() && mostPlayed.isNotEmpty()) {
                             item(key = "section_most_played") {
-                                val mostSongs = remember(mostPlayed) {
-                                    mostPlayed.map { it.song }
-                                }
                                 PlayHistoryHorizontalSection(
                                     title = "Most played",
                                     icon = Icons.AutoMirrored.Rounded.TrendingUp,
@@ -425,7 +435,7 @@ fun SongsScreen(
                                     showPlayCountBadge = true,
                                     sectionTestTag = "most_played_section",
                                     cardTestTagPrefix = "most_played_card",
-                                    onSongClick = { song -> onHistorySongClick(song, mostSongs) },
+                                    onSongClick = onMostSongClick,
                                 )
                             }
                         }
@@ -447,16 +457,22 @@ fun SongsScreen(
                         }
 
                         items(songs, key = { it.id }) { song ->
+                            val isActive by remember(song.id) {
+                                derivedStateOf { currentSongIdState.value == song.id }
+                            }
+                            val isRowPlaying by remember(song.id) {
+                                derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
+                            }
                             SongRowItem(
                                 song = song,
-                                isActive = song.id == currentSongId,
-                                isPlaying = isPlaying && song.id == currentSongId,
+                                isActive = isActive,
+                                isPlaying = isRowPlaying,
                                 isFavorite = favoriteIds.contains(song.id),
-                                onClick = { onSongClick(song) },
-                                onToggleFavorite = { onToggleFavorite(song.id) },
-                                onPlayNext = { onPlayNext(song) },
-                                onAddToQueue = { onAddToQueue(song) },
-                                onAddToPlaylist = { onAddToPlaylist(song) },
+                                onClick = onSongClick,
+                                onToggleFavorite = onToggleFavorite,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = onAddToPlaylist,
                             )
                         }
                     }

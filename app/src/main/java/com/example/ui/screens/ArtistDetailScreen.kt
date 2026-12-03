@@ -32,7 +32,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -104,6 +107,8 @@ fun ArtistDetailScreen(
                         modifier = Modifier.size(72.dp),
                         shape = CircleShape,
                         iconSize = 30.dp,
+                        artworkSize = 72.dp,
+                        crossfade = false,
                     )
 
                     Spacer(modifier = Modifier.width(16.dp))
@@ -171,6 +176,8 @@ fun ArtistDetailScreen(
                 subtitle = "No audio tracks were found for this artist.",
             )
         } else {
+            val currentSongIdState = rememberUpdatedState(currentSongId)
+            val isPlayingState = rememberUpdatedState(isPlaying)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -179,16 +186,22 @@ fun ArtistDetailScreen(
                 ),
             ) {
                 items(artist.songs, key = { it.id }) { song ->
+                    val isActive by remember(song.id) {
+                        derivedStateOf { currentSongIdState.value == song.id }
+                    }
+                    val isRowPlaying by remember(song.id) {
+                        derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
+                    }
                     SongRowItem(
                         song = song,
-                        isActive = song.id == currentSongId,
-                        isPlaying = isPlaying && song.id == currentSongId,
+                        isActive = isActive,
+                        isPlaying = isRowPlaying,
                         isFavorite = favoriteIds.contains(song.id),
-                        onClick = { onSongClick(song) },
-                        onToggleFavorite = { onToggleFavorite(song.id) },
-                        onPlayNext = { onPlayNext(song) },
-                        onAddToQueue = { onAddToQueue(song) },
-                        onAddToPlaylist = { onAddToPlaylist(song) },
+                        onClick = onSongClick,
+                        onToggleFavorite = onToggleFavorite,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = onAddToPlaylist,
                     )
                 }
             }

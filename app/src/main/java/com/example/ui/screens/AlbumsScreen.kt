@@ -75,7 +75,7 @@ fun AlbumsScreen(
                 items(albums, key = { it.key }) { album ->
                     AlbumGridCard(
                         album = album,
-                        onClick = { onOpenAlbum(album) },
+                        onClick = onOpenAlbum,
                     )
                 }
             }
@@ -86,7 +86,7 @@ fun AlbumsScreen(
 @Composable
 private fun AlbumGridCard(
     album: AlbumGroup,
-    onClick: () -> Unit,
+    onClick: (AlbumGroup) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -95,7 +95,7 @@ private fun AlbumGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clickable { onClick(album) }
             .testTag("album_card_${album.key}"),
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -106,6 +106,8 @@ private fun AlbumGridCard(
                     .aspectRatio(1f),
                 shape = RoundedCornerShape(14.dp),
                 iconSize = 40.dp,
+                artworkSize = 180.dp,
+                crossfade = false,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(

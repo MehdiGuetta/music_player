@@ -81,6 +81,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.model.AlbumGroup
+import com.example.data.model.ArtistGroup
+import com.example.data.model.Playlist
 import com.example.data.model.Song
 import com.example.ui.components.AddSongToPlaylistSheet
 import com.example.ui.components.MiniPlayerBar
@@ -223,14 +226,22 @@ fun ResonanceApp(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                checkPermissionState()
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setAppInForeground(true)
+                Lifecycle.Event.ON_RESUME -> checkPermissionState()
+                Lifecycle.Event.ON_STOP -> viewModel.setAppInForeground(false)
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
+    }
+
+    val isNowPlayingVisible = showNowPlaying && playbackState.currentSong != null && !showEqualizer
+    LaunchedEffect(isNowPlayingVisible) {
+        viewModel.setNowPlayingVisible(isNowPlayingVisible)
     }
 
     if (!hasAudioPermission) {
@@ -305,6 +316,27 @@ fun ResonanceApp(
         }
     }
 
+    val onOpenNowPlaying = remember { { showNowPlaying = true } }
+    val onCollapseNowPlaying = remember { { showNowPlaying = false } }
+    val onOpenEqualizer = remember { { showEqualizer = true } }
+    val onCloseEqualizer = remember { { showEqualizer = false } }
+    val onAddToPlaylistRequest = remember { { song: Song -> songToAddToPlaylist = song } }
+    val onRefreshLibrary = remember(viewModel) { { viewModel.refreshLibrary(userInitiated = true) } }
+    val onHistorySongClick = remember(viewModel) {
+        { song: Song, queue: List<Song> -> viewModel.playSong(song, queue) }
+    }
+    val onCreatePlaylist = remember(viewModel) { { name: String -> viewModel.createPlaylist(name) } }
+    val onNavigateBack = remember(navController) { { navController.popBackStack(); Unit } }
+    val onOpenAlbum = remember(navController) {
+        { album: AlbumGroup -> navController.navigate(AlbumDetailRoute(album.key)) }
+    }
+    val onOpenArtist = remember(navController) {
+        { artist: ArtistGroup -> navController.navigate(ArtistDetailRoute(artist.key)) }
+    }
+    val onOpenPlaylist = remember(navController) {
+        { playlist: Playlist -> navController.navigate(PlaylistDetailRoute(playlist.id)) }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
@@ -326,9 +358,8 @@ fun ResonanceApp(
                                 MiniPlayerBar(
                                     song = activeSong,
                                     isPlaying = playbackState.isPlaying,
-                                    currentPositionMs = playbackState.currentPositionMs,
-                                    durationMs = playbackState.durationMs,
-                                    onClick = { showNowPlaying = true },
+                                    positionStateFlow = viewModel.playbackPositionState,
+                                    onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
                                     onSkipNext = viewModel::skipNext,
                                 )
@@ -438,6 +469,15 @@ fun ResonanceApp(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         composable<SongsRoute> {
+                            val onSongsClick = remember(filteredSongs, viewModel) {
+                                { song: Song -> viewModel.playSong(song, filteredSongs) }
+                            }
+                            val onPlayAllSongs = remember(filteredSongs, viewModel) {
+                                { viewModel.playQueue(filteredSongs, shuffle = false) }
+                            }
+                            val onShuffleAllSongs = remember(filteredSongs, viewModel) {
+                                { viewModel.playQueue(filteredSongs, shuffle = true) }
+                            }
                             SongsScreen(
                                 songs = filteredSongs,
                                 recentlyPlayed = recentlyPlayedSongs,
@@ -463,15 +503,15 @@ fun ResonanceApp(
                                 onToggleFetchLyricsOnline = viewModel::setFetchLyricsOnline,
                                 onSelectLyricsFolderUri = viewModel::setLyricsFolderUri,
                                 onClearHistory = viewModel::clearPlayHistory,
-                                onRefreshLibrary = { viewModel.refreshLibrary(userInitiated = true) },
-                                onSongClick = { song -> viewModel.playSong(song, filteredSongs) },
-                                onHistorySongClick = { song, queue -> viewModel.playSong(song, queue) },
-                                onPlayAll = { viewModel.playQueue(filteredSongs, shuffle = false) },
-                                onShuffleAll = { viewModel.playQueue(filteredSongs, shuffle = true) },
+                                onRefreshLibrary = onRefreshLibrary,
+                                onSongClick = onSongsClick,
+                                onHistorySongClick = onHistorySongClick,
+                                onPlayAll = onPlayAllSongs,
+                                onShuffleAll = onShuffleAllSongs,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                onAddToPlaylist = onAddToPlaylistRequest,
                             )
                         }
 
@@ -479,9 +519,7 @@ fun ResonanceApp(
                             AlbumsScreen(
                                 albums = albums,
                                 bottomContentPadding = contentBottomPadding,
-                                onOpenAlbum = { album ->
-                                    navController.navigate(AlbumDetailRoute(album.key))
-                                },
+                                onOpenAlbum = onOpenAlbum,
                             )
                         }
 
@@ -493,20 +531,29 @@ fun ResonanceApp(
                                     navController.popBackStack()
                                 }
                             } else {
+                                val onAlbumPlayAll = remember(album.songs, viewModel) {
+                                    { viewModel.playQueue(album.songs, shuffle = false) }
+                                }
+                                val onAlbumShuffleAll = remember(album.songs, viewModel) {
+                                    { viewModel.playQueue(album.songs, shuffle = true) }
+                                }
+                                val onAlbumSongClick = remember(album.songs, viewModel) {
+                                    { song: Song -> viewModel.playSong(song, album.songs) }
+                                }
                                 AlbumDetailScreen(
                                     album = album,
                                     currentSongId = playbackState.currentSong?.id,
                                     isPlaying = playbackState.isPlaying,
                                     favoriteIds = favoriteIds,
                                     bottomContentPadding = contentBottomPadding,
-                                    onBack = { navController.popBackStack() },
-                                    onPlayAll = { viewModel.playQueue(album.songs, shuffle = false) },
-                                    onShuffleAll = { viewModel.playQueue(album.songs, shuffle = true) },
-                                    onSongClick = { song -> viewModel.playSong(song, album.songs) },
+                                    onBack = onNavigateBack,
+                                    onPlayAll = onAlbumPlayAll,
+                                    onShuffleAll = onAlbumShuffleAll,
+                                    onSongClick = onAlbumSongClick,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
-                                    onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                    onAddToPlaylist = onAddToPlaylistRequest,
                                 )
                             }
                         }
@@ -515,9 +562,7 @@ fun ResonanceApp(
                             ArtistsScreen(
                                 artists = artists,
                                 bottomContentPadding = contentBottomPadding,
-                                onOpenArtist = { artist ->
-                                    navController.navigate(ArtistDetailRoute(artist.key))
-                                },
+                                onOpenArtist = onOpenArtist,
                             )
                         }
 
@@ -529,20 +574,29 @@ fun ResonanceApp(
                                     navController.popBackStack()
                                 }
                             } else {
+                                val onArtistPlayAll = remember(artist.songs, viewModel) {
+                                    { viewModel.playQueue(artist.songs, shuffle = false) }
+                                }
+                                val onArtistShuffleAll = remember(artist.songs, viewModel) {
+                                    { viewModel.playQueue(artist.songs, shuffle = true) }
+                                }
+                                val onArtistSongClick = remember(artist.songs, viewModel) {
+                                    { song: Song -> viewModel.playSong(song, artist.songs) }
+                                }
                                 ArtistDetailScreen(
                                     artist = artist,
                                     currentSongId = playbackState.currentSong?.id,
                                     isPlaying = playbackState.isPlaying,
                                     favoriteIds = favoriteIds,
                                     bottomContentPadding = contentBottomPadding,
-                                    onBack = { navController.popBackStack() },
-                                    onPlayAll = { viewModel.playQueue(artist.songs, shuffle = false) },
-                                    onShuffleAll = { viewModel.playQueue(artist.songs, shuffle = true) },
-                                    onSongClick = { song -> viewModel.playSong(song, artist.songs) },
+                                    onBack = onNavigateBack,
+                                    onPlayAll = onArtistPlayAll,
+                                    onShuffleAll = onArtistShuffleAll,
+                                    onSongClick = onArtistSongClick,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
-                                    onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                    onAddToPlaylist = onAddToPlaylistRequest,
                                 )
                             }
                         }
@@ -552,12 +606,10 @@ fun ResonanceApp(
                                 playlists = playlists,
                                 allSongs = allSongs,
                                 bottomContentPadding = contentBottomPadding,
-                                onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                onCreatePlaylist = onCreatePlaylist,
                                 onRenamePlaylist = viewModel::renamePlaylist,
                                 onDeletePlaylist = viewModel::deletePlaylist,
-                                onOpenPlaylist = { playlist ->
-                                    navController.navigate(PlaylistDetailRoute(playlist.id))
-                                },
+                                onOpenPlaylist = onOpenPlaylist,
                             )
                         }
 
@@ -572,6 +624,37 @@ fun ResonanceApp(
                                 val playlistSongs = remember(playlist, allSongs) {
                                     viewModel.resolvePlaylistSongs(playlist, allSongs)
                                 }
+                                val onPlaylistPlayAll = remember(playlistSongs, viewModel) {
+                                    { viewModel.playQueue(playlistSongs, shuffle = false) }
+                                }
+                                val onPlaylistShuffleAll = remember(playlistSongs, viewModel) {
+                                    { viewModel.playQueue(playlistSongs, shuffle = true) }
+                                }
+                                val onPlaylistSongClick = remember(playlistSongs, viewModel) {
+                                    { song: Song -> viewModel.playSong(song, playlistSongs) }
+                                }
+                                val onAddSongsToPlaylist = remember(playlist.id, viewModel) {
+                                    { songIds: List<String> ->
+                                        viewModel.addSongsToPlaylist(playlist.id, songIds)
+                                    }
+                                }
+                                val onRemoveSongFromPlaylist = remember(playlist.id, viewModel) {
+                                    { songId: String ->
+                                        viewModel.removeSongFromPlaylist(playlist.id, songId)
+                                    }
+                                }
+                                val onRenameThisPlaylist = remember(playlist.id, viewModel) {
+                                    { newName: String ->
+                                        viewModel.renamePlaylist(playlist.id, newName)
+                                    }
+                                }
+                                val onDeleteThisPlaylist = remember(playlist.id, viewModel, navController) {
+                                    {
+                                        viewModel.deletePlaylist(playlist.id)
+                                        navController.popBackStack()
+                                        Unit
+                                    }
+                                }
                                 PlaylistDetailScreen(
                                     playlist = playlist,
                                     playlistSongs = playlistSongs,
@@ -580,44 +663,44 @@ fun ResonanceApp(
                                     isPlaying = playbackState.isPlaying,
                                     favoriteIds = favoriteIds,
                                     bottomContentPadding = contentBottomPadding,
-                                    onBack = { navController.popBackStack() },
-                                    onPlayAll = { viewModel.playQueue(playlistSongs, shuffle = false) },
-                                    onShuffleAll = { viewModel.playQueue(playlistSongs, shuffle = true) },
-                                    onSongClick = { song -> viewModel.playSong(song, playlistSongs) },
+                                    onBack = onNavigateBack,
+                                    onPlayAll = onPlaylistPlayAll,
+                                    onShuffleAll = onPlaylistShuffleAll,
+                                    onSongClick = onPlaylistSongClick,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddSongs = { songIds ->
-                                        viewModel.addSongsToPlaylist(playlist.id, songIds)
-                                    },
-                                    onRemoveSong = { songId ->
-                                        viewModel.removeSongFromPlaylist(playlist.id, songId)
-                                    },
+                                    onAddSongs = onAddSongsToPlaylist,
+                                    onRemoveSong = onRemoveSongFromPlaylist,
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
-                                    onAddToOtherPlaylist = { song -> songToAddToPlaylist = song },
-                                    onRenamePlaylist = { newName ->
-                                        viewModel.renamePlaylist(playlist.id, newName)
-                                    },
-                                    onDeletePlaylist = {
-                                        viewModel.deletePlaylist(playlist.id)
-                                        navController.popBackStack()
-                                    },
+                                    onAddToOtherPlaylist = onAddToPlaylistRequest,
+                                    onRenamePlaylist = onRenameThisPlaylist,
+                                    onDeletePlaylist = onDeleteThisPlaylist,
                                 )
                             }
                         }
 
                         composable<FavoritesRoute> {
+                            val onFavoriteSongClick = remember(favoriteSongs, viewModel) {
+                                { song: Song -> viewModel.playSong(song, favoriteSongs) }
+                            }
+                            val onFavoritePlayAll = remember(favoriteSongs, viewModel) {
+                                { viewModel.playQueue(favoriteSongs, shuffle = false) }
+                            }
+                            val onFavoriteShuffleAll = remember(favoriteSongs, viewModel) {
+                                { viewModel.playQueue(favoriteSongs, shuffle = true) }
+                            }
                             FavoritesScreen(
                                 favoriteSongs = favoriteSongs,
                                 currentSongId = playbackState.currentSong?.id,
                                 isPlaying = playbackState.isPlaying,
                                 bottomContentPadding = contentBottomPadding,
-                                onSongClick = { song -> viewModel.playSong(song, favoriteSongs) },
-                                onPlayAll = { viewModel.playQueue(favoriteSongs, shuffle = false) },
-                                onShuffleAll = { viewModel.playQueue(favoriteSongs, shuffle = true) },
+                                onSongClick = onFavoriteSongClick,
+                                onPlayAll = onFavoritePlayAll,
+                                onShuffleAll = onFavoriteShuffleAll,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                                onAddToPlaylist = onAddToPlaylistRequest,
                             )
                         }
                     }
@@ -633,9 +716,8 @@ fun ResonanceApp(
                                 MiniPlayerBar(
                                     song = activeSong,
                                     isPlaying = playbackState.isPlaying,
-                                    currentPositionMs = playbackState.currentPositionMs,
-                                    durationMs = playbackState.durationMs,
-                                    onClick = { showNowPlaying = true },
+                                    positionStateFlow = viewModel.playbackPositionState,
+                                    onClick = onOpenNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
                                     onSkipNext = viewModel::skipNext,
                                 )
@@ -660,23 +742,27 @@ fun ResonanceApp(
         ) {
             val currentSong = playbackState.currentSong
             if (currentSong != null) {
+                val onToggleCurrentFavorite = remember(currentSong.id, viewModel) {
+                    { viewModel.toggleFavorite(currentSong.id) }
+                }
                 NowPlayingScreen(
                     playbackState = playbackState,
+                    positionStateFlow = viewModel.playbackPositionState,
                     lyricsState = lyricsState,
                     isFavorite = favoriteIds.contains(currentSong.id),
                     equalizerEnabled = equalizerState.enabled,
-                    onCollapse = { showNowPlaying = false },
+                    onCollapse = onCollapseNowPlaying,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSeekTo = viewModel::seekTo,
                     onSkipNext = viewModel::skipNext,
                     onSkipPrevious = viewModel::skipPrevious,
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
-                    onToggleFavorite = { viewModel.toggleFavorite(currentSong.id) },
-                    onAddToPlaylist = { song -> songToAddToPlaylist = song },
+                    onToggleFavorite = onToggleCurrentFavorite,
+                    onAddToPlaylist = onAddToPlaylistRequest,
                     onSelectSleepTimer = viewModel::setSleepTimer,
                     onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
-                    onOpenEqualizer = { showEqualizer = true },
+                    onOpenEqualizer = onOpenEqualizer,
                     onJumpToQueueIndex = viewModel::jumpToQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
@@ -698,7 +784,7 @@ fun ResonanceApp(
         ) {
             EqualizerScreen(
                 state = equalizerState,
-                onBack = { showEqualizer = false },
+                onBack = onCloseEqualizer,
                 onToggleEnabled = viewModel::setEqualizerEnabled,
                 onSelectPreset = viewModel::selectEqualizerPreset,
                 onBandLevelChange = viewModel::setEqualizerBandLevel,
@@ -708,16 +794,23 @@ fun ResonanceApp(
         }
 
         songToAddToPlaylist?.let { targetSong ->
+            val onDismissSheet = remember { { songToAddToPlaylist = null } }
+            val onSelectPlaylist = remember(targetSong.id, viewModel) {
+                { playlist: Playlist ->
+                    viewModel.addSongToPlaylist(playlist.id, targetSong.id)
+                }
+            }
+            val onCreateNewPlaylistForSong = remember(targetSong.id, viewModel) {
+                { newName: String ->
+                    viewModel.createPlaylist(newName, initialSongId = targetSong.id)
+                }
+            }
             AddSongToPlaylistSheet(
                 song = targetSong,
                 playlists = playlists,
-                onDismiss = { songToAddToPlaylist = null },
-                onSelectPlaylist = { playlist ->
-                    viewModel.addSongToPlaylist(playlist.id, targetSong.id)
-                },
-                onCreateNewPlaylist = { newName ->
-                    viewModel.createPlaylist(newName, initialSongId = targetSong.id)
-                },
+                onDismiss = onDismissSheet,
+                onSelectPlaylist = onSelectPlaylist,
+                onCreateNewPlaylist = onCreateNewPlaylistForSong,
             )
         }
     }

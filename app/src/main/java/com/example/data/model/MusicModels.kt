@@ -2,7 +2,9 @@ package com.example.data.model
 
 import android.net.Uri
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
 
+@Immutable
 data class Song(
     val id: String,
     val title: String,
@@ -31,6 +33,7 @@ enum class RepeatModeOption {
     ONE,
 }
 
+@Immutable
 data class Playlist(
     val id: Long,
     val name: String,
@@ -38,17 +41,20 @@ data class Playlist(
     val songIds: List<String>,
 )
 
+@Immutable
 data class PlayedSongItem(
     val song: Song,
     val playCount: Int,
     val lastPlayedAt: Long,
 )
 
+@Immutable
 data class LyricLine(
     val timestampMs: Long,
     val text: String,
 )
 
+@Immutable
 data class LyricsContent(
     val syncedLines: List<LyricLine> = emptyList(),
     val plainLines: List<String> = emptyList(),
@@ -57,6 +63,7 @@ data class LyricsContent(
     val isSynced: Boolean get() = syncedLines.isNotEmpty()
 }
 
+@Immutable
 data class AlbumGroup(
     val key: String,
     val name: String,
@@ -65,6 +72,7 @@ data class AlbumGroup(
     val songs: List<Song>,
 )
 
+@Immutable
 data class ArtistGroup(
     val key: String,
     val name: String,

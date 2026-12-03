@@ -22,6 +22,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -101,6 +105,8 @@ fun FavoritesScreen(
                 subtitle = "Tap the heart icon on any song or in Now Playing to build your collection.",
             )
         } else {
+            val currentSongIdState = rememberUpdatedState(currentSongId)
+            val isPlayingState = rememberUpdatedState(isPlaying)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -109,16 +115,22 @@ fun FavoritesScreen(
                 ),
             ) {
                 items(favoriteSongs, key = { it.id }) { song ->
+                    val isActive by remember(song.id) {
+                        derivedStateOf { currentSongIdState.value == song.id }
+                    }
+                    val isRowPlaying by remember(song.id) {
+                        derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
+                    }
                     SongRowItem(
                         song = song,
-                        isActive = song.id == currentSongId,
-                        isPlaying = isPlaying && song.id == currentSongId,
+                        isActive = isActive,
+                        isPlaying = isRowPlaying,
                         isFavorite = true,
-                        onClick = { onSongClick(song) },
-                        onToggleFavorite = { onToggleFavorite(song.id) },
-                        onPlayNext = { onPlayNext(song) },
-                        onAddToQueue = { onAddToQueue(song) },
-                        onAddToPlaylist = { onAddToPlaylist(song) },
+                        onClick = onSongClick,
+                        onToggleFavorite = onToggleFavorite,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = onAddToPlaylist,
                     )
                 }
             }

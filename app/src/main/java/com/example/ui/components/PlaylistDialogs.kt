@@ -146,6 +146,8 @@ fun AddSongToPlaylistSheet(
                     song = song,
                     modifier = Modifier.size(44.dp),
                     shape = RoundedCornerShape(10.dp),
+                    artworkSize = 44.dp,
+                    crossfade = false,
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -304,6 +306,8 @@ fun PickSongsForPlaylistSheet(
                                 song = song,
                                 modifier = Modifier.size(44.dp),
                                 shape = RoundedCornerShape(10.dp),
+                                artworkSize = 44.dp,
+                                crossfade = false,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {

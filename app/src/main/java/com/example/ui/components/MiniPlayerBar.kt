@@ -24,31 +24,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Song
+import com.example.playback.PlaybackPositionState
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MiniPlayerBar(
     song: Song,
     isPlaying: Boolean,
-    currentPositionMs: Long,
-    durationMs: Long,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val progress = if (durationMs > 0L) {
-        (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -73,6 +70,8 @@ fun MiniPlayerBar(
                     modifier = Modifier.size(46.dp),
                     shape = RoundedCornerShape(11.dp),
                     iconSize = 20.dp,
+                    artworkSize = 46.dp,
+                    crossfade = false,
                 )
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -126,14 +125,28 @@ fun MiniPlayerBar(
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
+            MiniPlayerProgressIndicator(positionStateFlow = positionStateFlow)
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressIndicator(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+) {
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    val progress = if (positionState.durationMs > 0L) {
+        (positionState.currentPositionMs.toFloat() / positionState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+    )
 }
