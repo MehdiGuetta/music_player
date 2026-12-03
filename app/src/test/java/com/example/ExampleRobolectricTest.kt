@@ -7,6 +7,14 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PlaybackPreferencesRepository
@@ -16,17 +24,22 @@ import com.example.data.model.TrackTag
 import com.example.data.model.filterShortAudioSongs
 import com.example.data.model.groupSongsIntoAlbums
 import com.example.data.model.groupSongsIntoArtists
+import com.example.data.model.parseMediaStoreDiscNumber
 import com.example.data.model.parseMediaStoreTrack
 import com.example.data.repository.MusicRepository
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
+import com.example.ui.screens.AlbumDetailScreen
+import com.example.ui.theme.ResonanceTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,6 +49,9 @@ import org.robolectric.shadows.ShadowContentResolver
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     private lateinit var context: Context
     private lateinit var database: ResonanceDatabase
@@ -306,5 +322,328 @@ class ExampleRobolectricTest {
         assertEquals(2, album.songs[1].discNumber)
         assertEquals(2, album.songs[1].trackNumber)
         assertEquals(null, album.songs[2].trackNumber)
+    }
+
+    @Test
+    fun `parseMediaStoreDiscNumber parses slash format and ignores invalid values`() {
+        assertEquals(1, parseMediaStoreDiscNumber("1/2"))
+        assertEquals(2, parseMediaStoreDiscNumber("2/2"))
+        assertEquals(3, parseMediaStoreDiscNumber(" 03 / 04 "))
+        assertEquals(2, parseMediaStoreDiscNumber("2"))
+        assertEquals(1, parseMediaStoreDiscNumber("Disc 1/2"))
+        assertEquals(2, parseMediaStoreDiscNumber("CD 2"))
+        assertEquals(1, parseMediaStoreDiscNumber("1 of 2"))
+        assertNull(parseMediaStoreDiscNumber("0/2"))
+        assertNull(parseMediaStoreDiscNumber("0"))
+        assertNull(parseMediaStoreDiscNumber(""))
+        assertNull(parseMediaStoreDiscNumber(null))
+        assertNull(parseMediaStoreDiscNumber("abc"))
+    }
+
+    @Test
+    fun `scanLibrary reads DISC_NUMBER slash format on Android 11 plus`() = runTest {
+        val provider = object : ContentProvider() {
+            override fun onCreate(): Boolean = true
+            override fun query(
+                uri: Uri,
+                projection: Array<out String>?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+                sortOrder: String?,
+            ): Cursor {
+                val cols = projection ?: arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.ALBUM_ID,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.DATE_ADDED,
+                    MediaStore.Audio.Media.TRACK,
+                    MediaStore.Audio.Media.DISC_NUMBER,
+                )
+                val cursor = MatrixCursor(cols)
+                fun addRow(id: Long, title: String, track: Int, disc: String?) {
+                    val row = cols.map<String, Any?> { col ->
+                        when (col) {
+                            MediaStore.Audio.Media._ID -> id
+                            MediaStore.Audio.Media.TITLE -> title
+                            MediaStore.Audio.Media.ARTIST -> "Band"
+                            MediaStore.Audio.Media.ALBUM -> "Double Album"
+                            MediaStore.Audio.Media.ALBUM_ID -> 20L
+                            MediaStore.Audio.Media.DURATION -> 190_000L
+                            MediaStore.Audio.Media.DATE_ADDED -> 1_700_000_000L
+                            MediaStore.Audio.Media.TRACK -> track
+                            MediaStore.Audio.Media.DISC_NUMBER -> disc
+                            else -> null
+                        }
+                    }.toTypedArray()
+                    cursor.addRow(row)
+                }
+                addRow(1L, "Disc 2 Track 1", 1, "2/2")
+                addRow(2L, "Disc 1 Track 2", 2, "1/2")
+                addRow(3L, "Disc 1 Track 1", 1, "1/2")
+                return cursor
+            }
+
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        }
+        provider.onCreate()
+        ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, provider)
+
+        val result = repository.scanLibrary()
+        val album = groupSongsIntoAlbums(result.songs).single()
+        assertEquals(2, album.discGroups.size)
+        assertEquals(1, album.discGroups[0].discNumber)
+        assertEquals(listOf("Disc 1 Track 1", "Disc 1 Track 2"), album.discGroups[0].songs.map { it.title })
+        assertEquals(2, album.discGroups[1].discNumber)
+        assertEquals(listOf("Disc 2 Track 1"), album.discGroups[1].songs.map { it.title })
+        assertEquals(listOf(1, 2, 1), album.songs.map { it.trackNumber })
+    }
+
+    @Test
+    fun `untagged songs with repeating track numbers split into separate discs`() {
+        fun untagged(id: String, title: String, track: Int, relPath: String? = null) = Song(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Live Set",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            trackNumber = track,
+            discNumber = null,
+            relativePath = relPath,
+        )
+
+        val folderAlbum = groupSongsIntoAlbums(
+            listOf(
+                untagged("d2t2", "Encore", 2, "Music/Live Set/Disc 2/"),
+                untagged("d1t1", "Zebra Opener", 1, "Music/Live Set/Disc 1/"),
+                untagged("d2t1", "Alpha Act Two", 1, "Music/Live Set/Disc 2/"),
+                untagged("d1t2", "Second Song", 2, "Music/Live Set/Disc 1/"),
+            ),
+        ).single()
+
+        assertEquals(2, folderAlbum.discGroups.size)
+        assertEquals(listOf("d1t1", "d1t2"), folderAlbum.discGroups[0].songs.map { it.id })
+        assertEquals(listOf("d2t1", "d2t2"), folderAlbum.discGroups[1].songs.map { it.id })
+
+        val flatAlbum = groupSongsIntoAlbums(
+            listOf(
+                untagged("t1_b", "Part Two Opener", 1),
+                untagged("t1_a", "Part One Opener", 1),
+                untagged("t2_a", "Part One Next", 2),
+                untagged("t2_b", "Part Two Next", 2),
+            ),
+        ).single()
+
+        assertEquals(2, flatAlbum.discGroups.size)
+        assertEquals(listOf("t1_a", "t2_a"), flatAlbum.discGroups[0].songs.map { it.id })
+        assertEquals(listOf("t1_b", "t2_b"), flatAlbum.discGroups[1].songs.map { it.id })
+        assertEquals(listOf(1, 2), flatAlbum.discGroups[0].songs.map { it.trackNumber })
+        assertEquals(listOf(1, 2), flatAlbum.discGroups[1].songs.map { it.trackNumber })
+    }
+
+    @Test
+    fun `album detail shows Disc headers for multi-disc album`() {
+        fun albumSong(id: String, title: String, disc: Int?, track: Int) = Song(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Edition",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            discNumber = disc,
+            trackNumber = track,
+        )
+
+        val multiDiscAlbum = groupSongsIntoAlbums(
+            listOf(
+                albumSong("d2t1", "Second Disc Intro", disc = 2, track = 1),
+                albumSong("d1t2", "First Disc Second", disc = 1, track = 2),
+                albumSong("d1t1", "First Disc First", disc = 1, track = 1),
+            ),
+        ).single()
+
+        var playClicked = false
+        var shuffleClicked = false
+
+        composeRule.setContent {
+            ResonanceTheme {
+                AlbumDetailScreen(
+                    album = multiDiscAlbum,
+                    currentSongId = null,
+                    isPlaying = false,
+                    favoriteIds = emptySet(),
+                    bottomContentPadding = PaddingValues(),
+                    onBack = {},
+                    onPlayAll = { playClicked = true },
+                    onShuffleAll = { shuffleClicked = true },
+                    onSongClick = {},
+                    onToggleFavorite = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onAddToPlaylist = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("album_disc_header_1").assertIsDisplayed()
+        composeRule.onNodeWithText("Disc 1").assertIsDisplayed()
+        composeRule.onNodeWithTag("album_disc_header_2").assertIsDisplayed()
+        composeRule.onNodeWithText("Disc 2").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_track_number_d1t1", useUnmergedTree = true).assertTextEquals("1")
+        composeRule.onNodeWithTag("song_track_number_d1t2", useUnmergedTree = true).assertTextEquals("2")
+        composeRule.onNodeWithTag("album_detail_song_list").performScrollToKey("d2t1")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("song_track_number_d2t1", useUnmergedTree = true).assertTextEquals("1")
+
+        composeRule.onNodeWithTag("album_play_all_button").performClick()
+        composeRule.onNodeWithTag("album_shuffle_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(playClicked)
+        assertTrue(shuffleClicked)
+        assertEquals("d1t1", multiDiscAlbum.songs.first().id)
+    }
+
+    @Test
+    fun `album detail hides Disc headers for single-disc album`() {
+        fun albumSong(id: String, title: String, disc: Int?, track: Int) = Song(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Edition",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            discNumber = disc,
+            trackNumber = track,
+        )
+
+        val singleDiscAlbum = groupSongsIntoAlbums(
+            listOf(
+                albumSong("s1", "Track One", disc = 1, track = 1),
+                albumSong("s2", "Track Two", disc = 1, track = 2),
+            ),
+        ).single()
+
+        composeRule.setContent {
+            ResonanceTheme {
+                AlbumDetailScreen(
+                    album = singleDiscAlbum,
+                    currentSongId = null,
+                    isPlaying = false,
+                    favoriteIds = emptySet(),
+                    bottomContentPadding = PaddingValues(),
+                    onBack = {},
+                    onPlayAll = {},
+                    onShuffleAll = {},
+                    onSongClick = {},
+                    onToggleFavorite = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onAddToPlaylist = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("album_disc_header_1").assertDoesNotExist()
+        composeRule.onNodeWithText("Disc 1").assertDoesNotExist()
+        composeRule.onNodeWithTag("song_track_number_s1", useUnmergedTree = true).assertTextEquals("1")
+        composeRule.onNodeWithTag("song_track_number_s2", useUnmergedTree = true).assertTextEquals("2")
+    }
+
+    @Test
+    fun `untagged live plus studio double album separates live disc 1 and studio disc 2`() {
+        fun track(id: String, title: String, track: Int, album: String = "+-=÷× (Tour Collection: Live)") = Song(
+            id = id,
+            title = title,
+            artist = "Ed Sheeran",
+            album = album,
+            durationMs = 210_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            trackNumber = track,
+            discNumber = null,
+        )
+
+        val liveCollection = groupSongsIntoAlbums(
+            listOf(
+                track("s1", "The A Team", 1),
+                track("l2", "BLOW - Live", 2),
+                track("l3", "Castle on the Hill - Live", 3),
+                track("s4", "Give Me Love", 4),
+                track("s5", "Sing", 5),
+                track("l1", "Tides - Live", 1),
+                track("s2", "You Need Me, I Don't Need You", 2),
+                track("s3", "Lego House", 3),
+                track("l4", "Shivers - Live", 4),
+                track("l5", "The A Team - Live", 5),
+            ),
+        ).single()
+
+        assertEquals(2, liveCollection.discGroups.size)
+        assertEquals(
+            listOf("l1", "l2", "l3", "l4", "l5"),
+            liveCollection.discGroups[0].songs.map { it.id },
+        )
+        assertEquals(
+            listOf("s1", "s2", "s3", "s4", "s5"),
+            liveCollection.discGroups[1].songs.map { it.id },
+        )
+
+        val studioDeluxe = groupSongsIntoAlbums(
+            listOf(
+                track("dl_l1", "Tides - Live", 1, album = "Tour Edition"),
+                track("dl_s1", "The A Team", 1, album = "Tour Edition"),
+                track("dl_l2", "BLOW - Live", 2, album = "Tour Edition"),
+                track("dl_s2", "You Need Me", 2, album = "Tour Edition"),
+            ),
+        ).single()
+
+        assertEquals(2, studioDeluxe.discGroups.size)
+        assertEquals(listOf("dl_s1", "dl_s2"), studioDeluxe.discGroups[0].songs.map { it.id })
+        assertEquals(listOf("dl_l1", "dl_l2"), studioDeluxe.discGroups[1].songs.map { it.id })
+    }
+
+    @Test
+    fun `untagged songs with filename disc prefixes split cleanly`() {
+        fun fileSong(id: String, title: String, track: Int, fileName: String) = Song(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Anthology",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            trackNumber = track,
+            discNumber = null,
+            displayName = fileName,
+        )
+
+        val album = groupSongsIntoAlbums(
+            listOf(
+                fileSong("2_1", "Alpha Second Disc", 1, "2-01 Alpha Second Disc.mp3"),
+                fileSong("1_1", "Zeta First Disc", 1, "1-01 Zeta First Disc.mp3"),
+                fileSong("2_2", "Beta Second Disc", 2, "2-02 Beta Second Disc.mp3"),
+                fileSong("1_2", "Omega First Disc", 2, "1-02 Omega First Disc.mp3"),
+            ),
+        ).single()
+
+        assertEquals(2, album.discGroups.size)
+        assertEquals(listOf("1_1", "1_2"), album.discGroups[0].songs.map { it.id })
+        assertEquals(listOf("2_1", "2_2"), album.discGroups[1].songs.map { it.id })
     }
 }

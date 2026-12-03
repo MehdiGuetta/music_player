@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,6 +22,7 @@ import com.example.data.model.LrcParser
 import com.example.data.model.LyricsContent
 import com.example.data.model.Playlist
 import com.example.data.model.Song
+import com.example.data.model.parseMediaStoreDiscNumber
 import com.example.data.model.parseMediaStoreTrack
 import com.example.data.remote.LrcLibClient
 import com.example.data.remote.LrcLibFetchResult
@@ -78,9 +80,70 @@ class MusicRepository(
     suspend fun scanLibrary(): LibraryScanResult = withContext(Dispatchers.IO) {
         val deviceSongs = queryDeviceSongs()
         if (deviceSongs.isNotEmpty()) {
-            LibraryScanResult(songs = deviceSongs, isUsingSampleTracks = false)
+            LibraryScanResult(songs = enrichMissingDiscTags(deviceSongs), isUsingSampleTracks = false)
         } else {
             LibraryScanResult(songs = bundledSampleSongs(), isUsingSampleTracks = true)
+        }
+    }
+
+    private fun enrichMissingDiscTags(songs: List<Song>): List<Song> {
+        if (songs.size < 2) return songs
+        val albumIndices = songs.indices.groupBy { index ->
+            songs[index].album.trim().ifEmpty { "Unknown Album" }.lowercase()
+        }
+        val indicesToProbe = mutableListOf<Int>()
+        for (indices in albumIndices.values) {
+            if (indices.size < 2) continue
+            val albumSongs = indices.map { songs[it] }
+            val hasMissingDisc = albumSongs.any { (it.discNumber ?: 0) <= 0 }
+            if (!hasMissingDisc) continue
+
+            val hasExplicitDisc = albumSongs.any { (it.discNumber ?: 0) > 0 }
+            val hasRepeatingTracks = albumSongs
+                .mapNotNull { it.trackNumber?.takeIf { t -> t > 0 } }
+                .groupingBy { it }
+                .eachCount()
+                .values
+                .any { it > 1 }
+            if (hasExplicitDisc || hasRepeatingTracks) {
+                for (idx in indices) {
+                    val song = songs[idx]
+                    if (!song.isSample && (song.discNumber ?: 0) <= 0) {
+                        indicesToProbe += idx
+                    }
+                }
+            }
+        }
+        if (indicesToProbe.isEmpty()) return songs
+
+        val updated = songs.toMutableList()
+        for (idx in indicesToProbe) {
+            val song = updated[idx]
+            val retrievedDisc = readDiscTagFromMetadataRetriever(song)
+            if (retrievedDisc != null) {
+                updated[idx] = song.copy(discNumber = retrievedDisc)
+            }
+        }
+        return updated
+    }
+
+    private fun readDiscTagFromMetadataRetriever(song: Song): Int? {
+        if (song.isSample) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            try {
+                retriever.setDataSource(context, song.uri)
+            } catch (_: Throwable) {
+                val path = song.filePath?.takeIf { it.isNotBlank() } ?: return null
+                retriever.setDataSource(path)
+            }
+            parseMediaStoreDiscNumber(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -96,6 +159,9 @@ class MusicRepository(
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.TRACK)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.DISC_NUMBER)
+            }
             add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -121,6 +187,11 @@ class MusicRepository(
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val discCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
+                } else {
+                    -1
+                }
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -154,6 +225,16 @@ class MusicRepository(
                         0
                     }
                     val trackTag = parseMediaStoreTrack(rawTrack)
+                    val rawDisc = if (discCol >= 0 && !cursor.isNull(discCol)) {
+                        cursor.getString(discCol)
+                    } else {
+                        null
+                    }
+                    val discNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        parseMediaStoreDiscNumber(rawDisc) ?: trackTag.discNumber
+                    } else {
+                        trackTag.discNumber
+                    }
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol) else null
@@ -180,7 +261,7 @@ class MusicRepository(
                             relativePath = relativePath,
                             displayName = displayName,
                             trackNumber = trackTag.trackNumber,
-                            discNumber = trackTag.discNumber,
+                            discNumber = discNumber,
                         )
                     )
                 }

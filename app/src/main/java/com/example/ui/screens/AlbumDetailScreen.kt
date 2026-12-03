@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AlbumGroup
 import com.example.data.model.Song
+import com.example.data.model.organizeAlbumDiscs
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongRowItem
 import com.example.ui.components.formatDuration
@@ -172,41 +173,100 @@ fun AlbumDetailScreen(
                 subtitle = "No audio tracks were found for this album.",
             )
         } else {
+            val discGroups = remember(album.songs, album.discGroups) {
+                album.discGroups.ifEmpty { organizeAlbumDiscs(album.songs).discGroups }
+            }
+            val showDiscHeaders = discGroups.size > 1
             val currentSongIdState = rememberUpdatedState(currentSongId)
             val isPlayingState = rememberUpdatedState(isPlaying)
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("album_detail_song_list"),
                 contentPadding = PaddingValues(
                     bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                 ),
             ) {
-                items(album.songs, key = { it.id }) { song ->
-                    val isActive by remember(song.id) {
-                        derivedStateOf { currentSongIdState.value == song.id }
+                discGroups.forEachIndexed { groupIndex, discGroup ->
+                    if (showDiscHeaders) {
+                        item(key = "disc_header_${discGroup.discNumber}") {
+                            DiscSectionHeader(
+                                discNumber = discGroup.discNumber,
+                                isFirst = groupIndex == 0,
+                            )
+                        }
                     }
-                    val isRowPlaying by remember(song.id) {
-                        derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
+
+                    itemsIndexed(
+                        items = discGroup.songs,
+                        key = { _, song -> song.id },
+                    ) { songIndex, song ->
+                        val isActive by remember(song.id) {
+                            derivedStateOf { currentSongIdState.value == song.id }
+                        }
+                        val isRowPlaying by remember(song.id) {
+                            derivedStateOf { currentSongIdState.value == song.id && isPlayingState.value }
+                        }
+                        val showRowArtist = remember(song.artist, album.artist) {
+                            val normalizedSongArtist = song.artist.trim().ifEmpty { "Unknown Artist" }
+                            !normalizedSongArtist.equals(album.artist.trim(), ignoreCase = true)
+                        }
+                        SongRowItem(
+                            song = song,
+                            isActive = isActive,
+                            isPlaying = isRowPlaying,
+                            isFavorite = favoriteIds.contains(song.id),
+                            onClick = onSongClick,
+                            onToggleFavorite = onToggleFavorite,
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onAddToPlaylist = onAddToPlaylist,
+                            showDivider = songIndex < discGroup.songs.lastIndex,
+                            showArtwork = false,
+                            showTrackNumber = true,
+                            showArtist = showRowArtist,
+                        )
                     }
-                    val showRowArtist = remember(song.artist, album.artist) {
-                        val normalizedSongArtist = song.artist.trim().ifEmpty { "Unknown Artist" }
-                        !normalizedSongArtist.equals(album.artist.trim(), ignoreCase = true)
-                    }
-                    SongRowItem(
-                        song = song,
-                        isActive = isActive,
-                        isPlaying = isRowPlaying,
-                        isFavorite = favoriteIds.contains(song.id),
-                        onClick = onSongClick,
-                        onToggleFavorite = onToggleFavorite,
-                        onPlayNext = onPlayNext,
-                        onAddToQueue = onAddToQueue,
-                        onAddToPlaylist = onAddToPlaylist,
-                        showArtwork = false,
-                        showTrackNumber = true,
-                        showArtist = showRowArtist,
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiscSectionHeader(
+    discNumber: Int,
+    isFirst: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (isFirst) 12.dp else 20.dp)
+            .testTag("album_disc_header_$discNumber"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Album,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Disc $discNumber",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
     }
 }
