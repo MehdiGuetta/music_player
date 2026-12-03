@@ -1,0 +1,230 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.LibrarySortPreferences
+import com.example.data.local.PlaybackPreferencesRepository
+import com.example.data.local.ResonanceDatabase
+import com.example.data.model.Playlist
+import com.example.data.model.Song
+import com.example.data.model.SortOption
+import com.example.data.repository.MusicRepository
+import com.example.playback.PlaybackController
+import com.example.playback.PlaybackUiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class MusicViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = ResonanceDatabase.getInstance(application)
+    private val preferencesRepository = PlaybackPreferencesRepository(application)
+    private val musicRepository = MusicRepository(application, database.musicDao())
+    val playbackController = PlaybackController(application, preferencesRepository)
+
+    private val _hasAudioPermission = MutableStateFlow(false)
+    val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _isUsingSampleTracks = MutableStateFlow(false)
+    val isUsingSampleTracks: StateFlow<Boolean> = _isUsingSampleTracks.asStateFlow()
+
+    private val _allSongs = MutableStateFlow<List<Song>>(emptyList())
+    val allSongs: StateFlow<List<Song>> = _allSongs.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val sortPreferences: StateFlow<LibrarySortPreferences> = preferencesRepository.sortPreferencesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = LibrarySortPreferences(),
+        )
+
+    val filteredSongs: StateFlow<List<Song>> = combine(
+        _allSongs,
+        _searchQuery,
+        sortPreferences,
+    ) { songs, query, sortPrefs ->
+        val filtered = if (query.isBlank()) {
+            songs
+        } else {
+            val q = query.trim().lowercase()
+            songs.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q)
+            }
+        }
+        val sorted = when (sortPrefs.sortOption) {
+            SortOption.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            SortOption.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            SortOption.DATE_ADDED -> filtered.sortedBy { it.dateAddedSec }
+        }
+        if (sortPrefs.sortAscending) sorted else sorted.reversed()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val favoriteIds: StateFlow<Set<String>> = musicRepository.favoriteIdsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptySet(),
+        )
+
+    val favoriteSongs: StateFlow<List<Song>> = combine(_allSongs, favoriteIds) { songs, favIds ->
+        val byId = songs.associateBy { it.id }
+        favIds.mapNotNull { byId[it] }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val playlists: StateFlow<List<Playlist>> = musicRepository.playlistsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
+
+    init {
+        playbackController.connect()
+    }
+
+    fun onAudioPermissionStatusChanged(granted: Boolean) {
+        val previouslyGranted = _hasAudioPermission.value
+        _hasAudioPermission.value = granted
+        if (granted && (!previouslyGranted || _allSongs.value.isEmpty())) {
+            refreshLibrary()
+        }
+    }
+
+    fun refreshLibrary() {
+        viewModelScope.launch {
+            _isScanning.value = true
+            val result = musicRepository.scanLibrary()
+            _allSongs.value = result.songs
+            _isUsingSampleTracks.value = result.isUsingSampleTracks
+            playbackController.updateLibrarySongs(result.songs)
+            _isScanning.value = false
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun selectSortOption(option: SortOption) {
+        viewModelScope.launch {
+            val current = sortPreferences.value
+            val newAscending = if (current.sortOption == option) {
+                !current.sortAscending
+            } else {
+                option != SortOption.DATE_ADDED
+            }
+            preferencesRepository.saveSortPreferences(option, newAscending)
+        }
+    }
+
+    fun toggleSortDirection() {
+        viewModelScope.launch {
+            val current = sortPreferences.value
+            preferencesRepository.saveSortPreferences(current.sortOption, !current.sortAscending)
+        }
+    }
+
+    fun playSong(song: Song, queue: List<Song>) {
+        val targetQueue = queue.ifEmpty { listOf(song) }
+        val index = targetQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        playbackController.playSongs(targetQueue, index)
+    }
+
+    fun playQueue(songs: List<Song>, shuffle: Boolean = false) {
+        if (songs.isEmpty()) return
+        val queue = if (shuffle) songs.shuffled() else songs
+        playbackController.playSongs(queue, 0)
+    }
+
+    fun togglePlayPause() = playbackController.togglePlayPause()
+
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    fun skipNext() = playbackController.skipNext()
+
+    fun skipPrevious() = playbackController.skipPrevious()
+
+    fun toggleShuffle() = playbackController.toggleShuffle()
+
+    fun cycleRepeatMode() = playbackController.cycleRepeatMode()
+
+    fun setSleepTimer(minutes: Int?) = playbackController.setSleepTimer(minutes)
+
+    fun toggleFavorite(songId: String) {
+        viewModelScope.launch {
+            musicRepository.toggleFavorite(songId)
+        }
+    }
+
+    fun createPlaylist(name: String, initialSongId: String? = null) {
+        viewModelScope.launch {
+            val id = musicRepository.createPlaylist(name)
+            if (id > 0 && initialSongId != null) {
+                musicRepository.addSongToPlaylist(id, initialSongId)
+            }
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        viewModelScope.launch {
+            musicRepository.renamePlaylist(playlistId, newName)
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            musicRepository.deletePlaylist(playlistId)
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: Long, songId: String) {
+        viewModelScope.launch {
+            musicRepository.addSongToPlaylist(playlistId, songId)
+        }
+    }
+
+    fun addSongsToPlaylist(playlistId: Long, songIds: List<String>) {
+        viewModelScope.launch {
+            musicRepository.addSongsToPlaylist(playlistId, songIds)
+        }
+    }
+
+    fun removeSongFromPlaylist(playlistId: Long, songId: String) {
+        viewModelScope.launch {
+            musicRepository.removeSongFromPlaylist(playlistId, songId)
+        }
+    }
+
+    fun resolvePlaylistSongs(playlist: Playlist, library: List<Song>): List<Song> {
+        val byId = library.associateBy { it.id }
+        return playlist.songIds.mapNotNull { byId[it] }
+    }
+
+    override fun onCleared() {
+        playbackController.release()
+        super.onCleared()
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Resonance",
+  "description": "Native Android Material 3 music player powered by Jetpack Compose and Media3",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

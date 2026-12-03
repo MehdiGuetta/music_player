@@ -1,0 +1,405 @@
+package com.example.playback
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.data.local.PlaybackPreferencesRepository
+import com.example.data.model.RepeatModeOption
+import com.example.data.model.Song
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlaybackUiState(
+    val currentSong: Song? = null,
+    val queue: List<Song> = emptyList(),
+    val isPlaying: Boolean = false,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
+    val sleepTimerRemainingMs: Long? = null,
+    val sleepTimerSelectedMinutes: Int? = null,
+    val isConnected: Boolean = false,
+)
+
+class PlaybackController(
+    private val context: Context,
+    private val preferencesRepository: PlaybackPreferencesRepository,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _uiState = MutableStateFlow(PlaybackUiState())
+    val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+
+    private var librarySongsById: Map<String, Song> = emptyMap()
+    private var hasAttemptedRestoration = false
+    private var positionTickerJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var lastPersistedTimeMs = 0L
+
+    private val playerListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            syncFromPlayer(player)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            syncFromPlayer(mediaController ?: return)
+            if (isPlaying) {
+                startPositionTicker()
+            } else {
+                stopPositionTicker()
+                persistPositionNow()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            syncFromPlayer(mediaController ?: return)
+            persistSnapshotNow()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _uiState.update { it.copy(repeatMode = repeatMode.toOption()) }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+        }
+    }
+
+    fun connect() {
+        if (controllerFuture != null) return
+        val sessionToken = SessionToken(
+            context,
+            ComponentName(context, ResonancePlaybackService::class.java),
+        )
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching { future.get() }.onSuccess { controller ->
+                    mediaController = controller
+                    controller.addListener(playerListener)
+                    _uiState.update { it.copy(isConnected = true) }
+                    syncFromPlayer(controller)
+                    tryRestoreLastPlayed()
+                    if (controller.isPlaying) {
+                        startPositionTicker()
+                    }
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }
+
+    fun updateLibrarySongs(songs: List<Song>) {
+        librarySongsById = songs.associateBy { it.id }
+        mediaController?.let { syncFromPlayer(it) }
+        tryRestoreLastPlayed()
+    }
+
+    fun playSongs(songs: List<Song>, startIndex: Int = 0) {
+        if (songs.isEmpty()) return
+        val controller = mediaController ?: return
+        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val mediaItems = songs.map { it.toMediaItem() }
+
+        controller.setMediaItems(mediaItems, safeIndex, 0L)
+        controller.prepare()
+        controller.play()
+
+        _uiState.update {
+            it.copy(
+                queue = songs,
+                currentSong = songs[safeIndex],
+                currentPositionMs = 0L,
+                durationMs = songs[safeIndex].durationMs,
+            )
+        }
+        persistSnapshotNow()
+    }
+
+    fun togglePlayPause() {
+        val controller = mediaController ?: return
+        if (controller.isPlaying) {
+            controller.pause()
+        } else {
+            if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+                controller.prepare()
+            }
+            if (controller.playbackState == Player.STATE_ENDED) {
+                controller.seekToDefaultPosition(0)
+            }
+            controller.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val controller = mediaController ?: return
+        val clamped = positionMs.coerceIn(0L, controller.duration.coerceAtLeast(0L))
+        controller.seekTo(clamped)
+        _uiState.update { it.copy(currentPositionMs = clamped) }
+        persistPositionNow()
+    }
+
+    fun skipNext() {
+        val controller = mediaController ?: return
+        if (controller.hasNextMediaItem()) {
+            controller.seekToNextMediaItem()
+            if (!controller.isPlaying) {
+                controller.play()
+            }
+        } else if (controller.mediaItemCount > 0) {
+            controller.seekTo(0, 0L)
+            if (!controller.isPlaying) {
+                controller.play()
+            }
+        }
+    }
+
+    fun skipPrevious() {
+        val controller = mediaController ?: return
+        if (controller.currentPosition > 3_000L) {
+            controller.seekTo(0L)
+        } else if (controller.hasPreviousMediaItem()) {
+            controller.seekToPreviousMediaItem()
+        } else {
+            controller.seekTo(0L)
+        }
+    }
+
+    fun toggleShuffle() {
+        val controller = mediaController ?: return
+        val newValue = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = newValue
+        _uiState.update { it.copy(shuffleEnabled = newValue) }
+        scope.launch(Dispatchers.IO) {
+            preferencesRepository.saveShuffleEnabled(newValue)
+        }
+    }
+
+    fun cycleRepeatMode() {
+        val controller = mediaController ?: return
+        val nextOption = when (controller.repeatMode.toOption()) {
+            RepeatModeOption.OFF -> RepeatModeOption.ALL
+            RepeatModeOption.ALL -> RepeatModeOption.ONE
+            RepeatModeOption.ONE -> RepeatModeOption.OFF
+        }
+        controller.repeatMode = nextOption.toPlayerRepeatMode()
+        _uiState.update { it.copy(repeatMode = nextOption) }
+        scope.launch(Dispatchers.IO) {
+            preferencesRepository.saveRepeatMode(nextOption)
+        }
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            _uiState.update {
+                it.copy(
+                    sleepTimerRemainingMs = null,
+                    sleepTimerSelectedMinutes = null,
+                )
+            }
+            return
+        }
+
+        val totalMs = minutes * 60_000L
+        _uiState.update {
+            it.copy(
+                sleepTimerRemainingMs = totalMs,
+                sleepTimerSelectedMinutes = minutes,
+            )
+        }
+
+        sleepTimerJob = scope.launch {
+            var remaining = totalMs
+            while (isActive && remaining > 0L) {
+                delay(1_000L)
+                remaining = (remaining - 1_000L).coerceAtLeast(0L)
+                _uiState.update { it.copy(sleepTimerRemainingMs = remaining) }
+            }
+            if (isActive) {
+                mediaController?.pause()
+                _uiState.update {
+                    it.copy(
+                        sleepTimerRemainingMs = null,
+                        sleepTimerSelectedMinutes = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun release() {
+        persistPositionNow()
+        stopPositionTicker()
+        sleepTimerJob?.cancel()
+        mediaController?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
+    }
+
+    private fun tryRestoreLastPlayed() {
+        val controller = mediaController ?: return
+        if (hasAttemptedRestoration || librarySongsById.isEmpty()) return
+        if (controller.mediaItemCount > 0) {
+            hasAttemptedRestoration = true
+            return
+        }
+        hasAttemptedRestoration = true
+
+        scope.launch {
+            val saved = preferencesRepository.getPlaybackState()
+            controller.shuffleModeEnabled = saved.shuffleEnabled
+            controller.repeatMode = saved.repeatMode.toPlayerRepeatMode()
+
+            val restoredQueue = saved.lastQueueIds.mapNotNull { librarySongsById[it] }
+                .ifEmpty { librarySongsById.values.toList() }
+
+            if (restoredQueue.isEmpty()) return@launch
+
+            val targetIndex = saved.lastSongId?.let { id ->
+                restoredQueue.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+            } ?: 0
+            val targetSong = restoredQueue[targetIndex]
+            val targetPos = saved.lastPositionMs.coerceIn(0L, targetSong.durationMs.coerceAtLeast(0L))
+
+            if (controller.mediaItemCount == 0 && saved.lastSongId != null) {
+                controller.setMediaItems(
+                    restoredQueue.map { it.toMediaItem() },
+                    targetIndex,
+                    targetPos,
+                )
+                controller.prepare()
+                syncFromPlayer(controller)
+            }
+        }
+    }
+
+    private fun syncFromPlayer(player: Player) {
+        val currentId = player.currentMediaItem?.mediaId
+        val resolvedCurrentSong = currentId?.let { librarySongsById[it] }
+        val resolvedQueue = (0 until player.mediaItemCount).mapNotNull { idx ->
+            librarySongsById[player.getMediaItemAt(idx).mediaId]
+        }
+        val rawDuration = player.duration
+        val duration = if (rawDuration > 0L) rawDuration else (resolvedCurrentSong?.durationMs ?: 0L)
+        val position = player.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
+
+        _uiState.update { state ->
+            state.copy(
+                currentSong = resolvedCurrentSong ?: state.currentSong,
+                queue = if (resolvedQueue.isNotEmpty()) resolvedQueue else state.queue,
+                isPlaying = player.isPlaying,
+                currentPositionMs = position,
+                durationMs = duration,
+                shuffleEnabled = player.shuffleModeEnabled,
+                repeatMode = player.repeatMode.toOption(),
+            )
+        }
+    }
+
+    private fun startPositionTicker() {
+        if (positionTickerJob?.isActive == true) return
+        positionTickerJob = scope.launch {
+            while (isActive) {
+                val controller = mediaController ?: break
+                val duration = controller.duration.let {
+                    if (it > 0L) it else (_uiState.value.currentSong?.durationMs ?: 0L)
+                }
+                val pos = controller.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
+                _uiState.update {
+                    it.copy(
+                        currentPositionMs = pos,
+                        durationMs = duration,
+                    )
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastPersistedTimeMs > 3_000L) {
+                    lastPersistedTimeMs = now
+                    persistPositionNow()
+                }
+                delay(400L)
+            }
+        }
+    }
+
+    private fun stopPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = null
+    }
+
+    private fun persistSnapshotNow() {
+        val controller = mediaController ?: return
+        val currentId = controller.currentMediaItem?.mediaId ?: return
+        val position = controller.currentPosition.coerceAtLeast(0L)
+        val queueIds = (0 until controller.mediaItemCount).mapNotNull { idx ->
+            controller.getMediaItemAt(idx).mediaId.takeIf { it.isNotBlank() }
+        }
+        scope.launch(Dispatchers.IO) {
+            preferencesRepository.saveLastPlayed(
+                songId = currentId,
+                positionMs = position,
+                queueIds = queueIds,
+            )
+        }
+    }
+
+    private fun persistPositionNow() {
+        val controller = mediaController ?: return
+        val currentId = controller.currentMediaItem?.mediaId ?: return
+        val position = controller.currentPosition.coerceAtLeast(0L)
+        scope.launch(Dispatchers.IO) {
+            preferencesRepository.saveLastPlayed(
+                songId = currentId,
+                positionMs = position,
+                queueIds = emptyList(),
+            )
+        }
+    }
+
+    private fun Song.toMediaItem(): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setArtworkUri(artworkUri)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun Int.toOption(): RepeatModeOption = when (this) {
+        Player.REPEAT_MODE_ALL -> RepeatModeOption.ALL
+        Player.REPEAT_MODE_ONE -> RepeatModeOption.ONE
+        else -> RepeatModeOption.OFF
+    }
+
+    private fun RepeatModeOption.toPlayerRepeatMode(): Int = when (this) {
+        RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
+        RepeatModeOption.ALL -> Player.REPEAT_MODE_ALL
+        RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
+    }
+}
