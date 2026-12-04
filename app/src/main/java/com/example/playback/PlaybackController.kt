@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -50,6 +51,11 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    /** Song a "next" swipe/skip will play, following shuffle and repeat. */
+    val nextSong: Song? = null,
+    /** Song a "previous" swipe will play, following shuffle and repeat. */
+    val previousSong: Song? = null,
     val sleepTimerRemainingMs: Long? = null,
     val sleepTimerSelectedMinutes: Int? = null,
     val isConnected: Boolean = false,
@@ -310,6 +316,30 @@ class PlaybackController(
         }
     }
 
+    /** Always goes to the previous track (used by the swipe gesture), never restarts the song. */
+    fun skipToPreviousTrack() {
+        val controller = mediaController ?: return
+        if (controller.hasPreviousMediaItem()) {
+            controller.seekToPreviousMediaItem()
+        } else {
+            controller.seekTo(0L)
+        }
+        if (!controller.isPlaying) controller.play()
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        val controller = mediaController ?: return
+        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        controller.playbackParameters = PlaybackParameters(controller.playbackParameters.speed, clamped)
+        _uiState.update { it.copy(playbackPitch = clamped) }
+    }
+
+    fun clearQueue() {
+        val controller = mediaController ?: return
+        controller.stop()
+        controller.clearMediaItems()
+    }
+
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         mediaController?.setPlaybackSpeed(clamped)
@@ -435,6 +465,21 @@ class PlaybackController(
             QueueSongItem(uid = mediaItem.queueUid(idx), song = song)
         }
         val resolvedQueue = resolvedQueueItems.map { it.song }
+        val nextIndex = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }
+            ?: if (player.mediaItemCount > 1 && !player.currentTimeline.isEmpty) {
+                // skipNext() wraps to the start of the queue when there is no next item
+                player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled)
+                    .takeIf { it != player.currentMediaItemIndex }
+            } else {
+                null
+            }
+        val previousIndex = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET }
+        val resolvedNextSong = nextIndex
+            ?.takeIf { it in 0 until player.mediaItemCount }
+            ?.let { librarySongsById[player.getMediaItemAt(it).mediaId] }
+        val resolvedPreviousSong = previousIndex
+            ?.takeIf { it in 0 until player.mediaItemCount }
+            ?.let { librarySongsById[player.getMediaItemAt(it).mediaId] }
         val currentIdx = player.currentMediaItemIndex.takeIf { it in resolvedQueueItems.indices } ?: -1
         val rawDuration = player.duration
         val duration = if (rawDuration > 0L) rawDuration else (resolvedCurrentSong?.durationMs ?: 0L)
@@ -450,6 +495,9 @@ class PlaybackController(
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toOption(),
                 playbackSpeed = player.playbackParameters.speed.coerceIn(0.5f, 2.0f),
+                playbackPitch = player.playbackParameters.pitch.coerceIn(0.5f, 2.0f),
+                nextSong = resolvedNextSong,
+                previousSong = resolvedPreviousSong,
             )
         }
         _positionState.value = PlaybackPositionState(

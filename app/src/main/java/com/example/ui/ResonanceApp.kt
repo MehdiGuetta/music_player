@@ -1,5 +1,12 @@
 package com.example.ui
 
+import com.example.ui.screens.SearchTab
+import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.HomeScreen
+import com.example.data.model.songFolderKey
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.filled.Home
+import androidx.activity.result.IntentSenderRequest
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -110,6 +117,12 @@ import com.example.ui.screens.SongsScreen
 import kotlinx.serialization.Serializable
 
 @Serializable
+data object HomeRoute
+
+@Serializable
+data class SearchRoute(val query: String = "", val tab: String = "ALL")
+
+@Serializable
 data object SongsRoute
 
 @Serializable
@@ -181,6 +194,16 @@ internal fun ResonanceAppContent(
     val lyricsSearchState by viewModel.lyricsCandidates.collectAsStateWithLifecycle()
     // Content behind the floating bars is blurred through them
     val hazeState = remember { HazeState() }
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val pendingFolder by viewModel.pendingFolder.collectAsStateWithLifecycle()
+    var songPendingDelete by remember { mutableStateOf<Song?>(null) }
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val song = songPendingDelete
+        if (result.resultCode == Activity.RESULT_OK && song != null) viewModel.onSongDeleted(song)
+        songPendingDelete = null
+    }
 
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
@@ -289,6 +312,13 @@ internal fun ResonanceAppContent(
     val tabs = remember {
         listOf(
             BottomNavTab(
+                label = "Home",
+                route = HomeRoute,
+                selectedIcon = Icons.Filled.Home,
+                unselectedIcon = Icons.Outlined.Home,
+                testTag = "nav_home",
+            ),
+            BottomNavTab(
                 label = "Songs",
                 route = SongsRoute,
                 selectedIcon = Icons.Filled.MusicNote,
@@ -374,6 +404,8 @@ internal fun ResonanceAppContent(
 
     val isTabSelected: (Any) -> Boolean = { route ->
         when (route) {
+            is HomeRoute -> currentDestination?.hasRoute<HomeRoute>() == true ||
+                currentDestination?.hasRoute<SearchRoute>() == true
             is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
                 currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
             is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
@@ -408,18 +440,7 @@ internal fun ResonanceAppContent(
                     ) {
                         Spacer(modifier = Modifier.padding(top = 12.dp))
                         tabs.forEach { tab ->
-                            val selected = when (tab.route) {
-                                is SongsRoute -> currentDestination?.hasRoute<SongsRoute>() == true ||
-                                    currentDestination?.hasRoute<RecentlyPlayedRoute>() == true
-                                is AlbumsRoute -> currentDestination?.hasRoute<AlbumsRoute>() == true ||
-                                    currentDestination?.hasRoute<AlbumDetailRoute>() == true
-                                is ArtistsRoute -> currentDestination?.hasRoute<ArtistsRoute>() == true ||
-                                    currentDestination?.hasRoute<ArtistDetailRoute>() == true
-                                is PlaylistsRoute -> currentDestination?.hasRoute<PlaylistsRoute>() == true ||
-                                    currentDestination?.hasRoute<PlaylistDetailRoute>() == true ||
-                                    currentDestination?.hasRoute<FavoritesRoute>() == true
-                                else -> false
-                            }
+                            val selected = isTabSelected(tab.route)
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
@@ -469,11 +490,57 @@ internal fun ResonanceAppContent(
 
                         NavHost(
                             navController = navController,
-                            startDestination = SongsRoute,
+                            startDestination = HomeRoute,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .hazeSource(state = hazeState),
                         ) {
+                            composable<HomeRoute> {
+                                HomeScreen(
+                                    allSongs = allSongs,
+                                    recentlyPlayed = recentlyPlayedSongs,
+                                    mostPlayed = mostPlayedSongs,
+                                    albums = albums,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onOpenSearch = { navController.navigate(SearchRoute()) },
+                                    onOpenHistory = onOpenRecentlyPlayed,
+                                    onOpenFavorites = onOpenFavorites,
+                                    onOpenMoreSettings = onOpenMoreSettings,
+                                    onPlayQueue = { songs, shuffle -> viewModel.playQueue(songs, shuffle) },
+                                    onPlaySong = { song, queue -> viewModel.playSong(song, queue) },
+                                    onOpenAlbum = onOpenAlbum,
+                                )
+                            }
+
+                            composable<SearchRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<SearchRoute>()
+                                SearchScreen(
+                                    initialQuery = route.query,
+                                    initialTab = SearchTab.entries.firstOrNull { it.name == route.tab } ?: SearchTab.ALL,
+                                    allSongs = allSongs,
+                                    albums = albums,
+                                    artists = artists,
+                                    playlists = playlists,
+                                    recentSearches = recentSearches,
+                                    currentSongId = playbackState.currentSong?.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    favoriteIds = favoriteIds,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = onNavigateBack,
+                                    onPlaySong = { song, queue -> viewModel.playSong(song, queue) },
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist,
+                                    onOpenPlaylist = onOpenPlaylist,
+                                    onSaveRecentSearch = viewModel::addRecentSearch,
+                                    onRemoveRecentSearch = viewModel::removeRecentSearch,
+                                    onClearRecentSearches = viewModel::clearRecentSearches,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onAddToPlaylist = onAddToPlaylistRequest,
+                                )
+                            }
+
                             composable<SongsRoute> {
                                 val onSongsClick = remember(filteredSongs, viewModel) {
                                     { song: Song -> viewModel.playSong(song, filteredSongs) }
@@ -514,6 +581,8 @@ internal fun ResonanceAppContent(
                                     onOpenRecentlyPlayed = onOpenRecentlyPlayed,
                                     onPlayAll = onPlayAllSongs,
                                     onOpenMoreSettings = onOpenMoreSettings,
+                                    pendingFolder = pendingFolder,
+                                    onPendingFolderConsumed = viewModel::consumePendingFolder,
                                     onPlayMostPlayed = {
                                         viewModel.playQueue(mostPlayedSongs.map { it.song }, shuffle = false)
                                     },
@@ -847,6 +916,48 @@ internal fun ResonanceAppContent(
                     onSearchLyrics = viewModel::searchLyrics,
                     onChooseLyrics = viewModel::chooseLyrics,
                     onEditSongInfo = onEditSongInfo,
+                    onSkipToPreviousTrack = viewModel::skipToPreviousTrack,
+                    onPitchChange = viewModel::setPlaybackPitch,
+                    onSaveQueue = viewModel::saveQueueAsPlaylist,
+                    onClearQueue = {
+                        onCollapseNowPlaying()
+                        viewModel.clearQueue()
+                    },
+                    onGoToAlbum = { song ->
+                        albums.firstOrNull { album -> album.songs.any { it.id == song.id } }?.let { album ->
+                            onCollapseNowPlaying()
+                            navController.navigate(AlbumDetailRoute(album.key))
+                        }
+                    },
+                    onGoToArtist = { song ->
+                        artists.firstOrNull { artist -> artist.songs.any { it.id == song.id } }?.let { artist ->
+                            onCollapseNowPlaying()
+                            navController.navigate(ArtistDetailRoute(artist.key))
+                        }
+                    },
+                    onGoToAlbumArtist = { song ->
+                        val name = song.albumArtist ?: song.artist
+                        onCollapseNowPlaying()
+                        val artist = artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                        if (artist != null) {
+                            navController.navigate(ArtistDetailRoute(artist.key))
+                        } else {
+                            navController.navigate(SearchRoute(query = name, tab = SearchTab.ALBUM_ARTISTS.name))
+                        }
+                    },
+                    onGoToFolder = { song ->
+                        onCollapseNowPlaying()
+                        viewModel.openFolder(songFolderKey(song))
+                        navigateToTab(SongsRoute)
+                    },
+                    onSaveLyrics = viewModel::saveEditedLyrics,
+                    onLoadLyricsText = viewModel::loadLyricsText,
+                    onDeleteSong = { song ->
+                        songPendingDelete = song
+                        viewModel.requestDeleteSong(song) { sender ->
+                            deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        }
+                    },
                 )
             }
         }

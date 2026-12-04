@@ -62,6 +62,32 @@ class PlaybackPreferencesRepository(private val context: Context) {
         val FADE_SECONDS = intPreferencesKey("fade_seconds")
         val NORMALIZE_VOLUME = booleanPreferencesKey("normalize_volume")
         val FETCH_ONLINE_COVERS = booleanPreferencesKey("fetch_online_covers")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+    }
+
+    val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() }
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() }
+            val updated = (listOf(trimmed) + current.filterNot { it.equals(trimmed, ignoreCase = true) }).take(12)
+            prefs[Keys.RECENT_SEARCHES] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() }
+            prefs[Keys.RECENT_SEARCHES] = current.filterNot { it == query }.joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.dataStore.edit { prefs -> prefs.remove(Keys.RECENT_SEARCHES) }
     }
 
     val fetchOnlineCoversFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->

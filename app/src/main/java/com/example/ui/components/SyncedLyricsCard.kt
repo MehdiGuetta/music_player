@@ -218,7 +218,7 @@ private fun SyncedLyricsList(
     }
 }
 
-private fun Modifier.verticalEdgeFadeMask(): Modifier = this
+internal fun Modifier.verticalEdgeFadeMask(): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()

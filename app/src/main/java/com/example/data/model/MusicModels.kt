@@ -22,6 +22,7 @@ data class Song(
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
     val genre: String? = null,
+    val albumArtist: String? = null,
 )
 
 enum class SortOption(val label: String) {
@@ -485,3 +486,9 @@ fun filterShortAudioSongs(songs: List<Song>, hideShortAudio: Boolean): List<Song
 }
 
 
+
+/** Folder a song is stored in, e.g. "Music/Ed Sheeran" (used by the Folders view and "Go to folder"). */
+fun songFolderKey(song: Song): String =
+    song.relativePath?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        ?: song.filePath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
+        ?: "Other"

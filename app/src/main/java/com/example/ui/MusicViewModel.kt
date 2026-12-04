@@ -1,6 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.app.RecoverableSecurityException
+import android.content.IntentSender
+import android.os.Build
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.Uri
 import android.widget.Toast
 import com.example.CrashLogger
@@ -448,6 +454,106 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val ok = runCatching { extrasRepository.importBackup(uri) }.getOrDefault(false)
             toast(if (ok) "Backup restored" else "That file is not a Resonance backup")
         }
+    }
+
+    // ---------- Search ----------
+
+    val recentSearches: StateFlow<List<String>> = preferencesRepository.recentSearchesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    fun addRecentSearch(query: String) {
+        viewModelScope.launch { preferencesRepository.addRecentSearch(query) }
+    }
+
+    fun removeRecentSearch(query: String) {
+        viewModelScope.launch { preferencesRepository.removeRecentSearch(query) }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch { preferencesRepository.clearRecentSearches() }
+    }
+
+    // ---------- Song menu actions ----------
+
+    fun skipToPreviousTrack() = playbackController.skipToPreviousTrack()
+
+    fun setPlaybackPitch(pitch: Float) = playbackController.setPlaybackPitch(pitch)
+
+    fun clearQueue() {
+        playbackController.clearQueue()
+        toast("Queue cleared")
+    }
+
+    fun saveQueueAsPlaylist(name: String) {
+        val songIds = playbackState.value.queue.map { it.id }
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            val playlistId = musicRepository.createPlaylist(name)
+            musicRepository.addSongsToPlaylist(playlistId, songIds)
+            toast("Saved ${songIds.size} songs to \"$name\"")
+        }
+    }
+
+    fun saveEditedLyrics(songId: String, text: String) {
+        viewModelScope.launch {
+            extrasRepository.saveEditedLyrics(songId, text)
+            lyricsReloadTick.value += 1
+            toast(if (text.isBlank()) "Lyrics edit removed" else "Lyrics saved")
+        }
+    }
+
+    fun loadLyricsText(songId: String, onLoaded: (String) -> Unit) {
+        viewModelScope.launch { onLoaded(extrasRepository.currentLyricsText(songId)) }
+    }
+
+    /** Folder the Songs tab should open (set by "Go to folder"). */
+    private val _pendingFolder = MutableStateFlow<String?>(null)
+    val pendingFolder: StateFlow<String?> = _pendingFolder.asStateFlow()
+
+    fun openFolder(folderKey: String) {
+        _pendingFolder.value = folderKey
+    }
+
+    fun consumePendingFolder() {
+        _pendingFolder.value = null
+    }
+
+    /**
+     * Deletes the song file. Android asks the user to confirm, so this hands back the system
+     * prompt to show; [onSongDeleted] finishes the job once the user agrees.
+     */
+    fun requestDeleteSong(song: Song, launchPrompt: (IntentSender) -> Unit) {
+        if (song.isSample) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val request = MediaStore.createDeleteRequest(app.contentResolver, listOf(song.uri))
+                launchPrompt(request.intentSender)
+            } else {
+                val deleted = withContext(Dispatchers.IO) {
+                    try {
+                        app.contentResolver.delete(song.uri, null, null) > 0
+                    } catch (e: SecurityException) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
+                            withContext(Dispatchers.Main) { launchPrompt(e.userAction.actionIntent.intentSender) }
+                        }
+                        false
+                    }
+                }
+                if (deleted) onSongDeleted(song)
+            }
+        }
+    }
+
+    fun onSongDeleted(song: Song) {
+        val queueIndex = playbackState.value.queue.indexOfFirst { it.id == song.id }
+        if (queueIndex >= 0) playbackController.removeQueueItem(queueIndex)
+        toast("Deleted \"${song.title}\"")
+        refreshLibrary(userInitiated = false)
     }
 
     // ---------- Crash log ----------
