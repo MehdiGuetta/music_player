@@ -8,13 +8,17 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PlaybackPreferencesRepository
@@ -27,9 +31,13 @@ import com.example.data.model.groupSongsIntoArtists
 import com.example.data.model.parseMediaStoreDiscNumber
 import com.example.data.model.parseMediaStoreTrack
 import com.example.data.repository.MusicRepository
+import com.example.ui.components.LocalOpenSongMenu
+import com.example.ui.components.SongRowItem
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
 import com.example.ui.screens.AlbumDetailScreen
+import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SearchTab
 import com.example.ui.theme.ResonanceTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -674,5 +682,120 @@ class ExampleRobolectricTest {
         assertEquals(2, album.discGroups.size)
         assertEquals(listOf("live_1", "live_2"), album.discGroups[0].songs.map { it.id })
         assertEquals(listOf("studio_1", "studio_2"), album.discGroups[1].songs.map { it.id })
+    }
+
+    @Test
+    fun `long pressing a song row invokes full song menu`() {
+        val track = Song(
+            id = "lp_1",
+            title = "Midnight Drift",
+            artist = "Luna",
+            album = "After Hours",
+            durationMs = 210_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+        )
+        var openedSongId: String? = null
+
+        composeRule.setContent {
+            ResonanceTheme {
+                CompositionLocalProvider(
+                    LocalOpenSongMenu provides { song, _ -> openedSongId = song.id },
+                ) {
+                    SongRowItem(
+                        song = track,
+                        isActive = false,
+                        isPlaying = false,
+                        isFavorite = false,
+                        onClick = {},
+                        onToggleFavorite = {},
+                        onPlayNext = {},
+                        onAddToQueue = {},
+                        onAddToPlaylist = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("song_row_lp_1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals("lp_1", openedSongId)
+    }
+
+    @Test
+    fun `search supports multi-word queries and long-press menu on results`() {
+        val songs = listOf(
+            Song(
+                id = "s_bonnie",
+                title = "'97 Bonnie & Clyde",
+                artist = "Eminem",
+                album = "The Slim Shady LP",
+                genre = "Hip-Hop",
+                durationMs = 316_000L,
+                dateAddedSec = 200L,
+                uri = Uri.EMPTY,
+                artworkUri = null,
+            ),
+            Song(
+                id = "s_other",
+                title = "Clancy",
+                artist = "Twenty One Pilots",
+                album = "Clancy",
+                genre = "Alternative",
+                durationMs = 220_000L,
+                dateAddedSec = 100L,
+                uri = Uri.EMPTY,
+                artworkUri = null,
+            ),
+        )
+        var openedMenuSongId: String? = null
+
+        composeRule.setContent {
+            ResonanceTheme {
+                CompositionLocalProvider(
+                    LocalOpenSongMenu provides { song, _ -> openedMenuSongId = song.id },
+                ) {
+                    SearchScreen(
+                        initialQuery = "",
+                        initialTab = SearchTab.ALL,
+                        allSongs = songs,
+                        albums = groupSongsIntoAlbums(songs),
+                        artists = groupSongsIntoArtists(songs),
+                        playlists = emptyList(),
+                        recentSearches = emptyList(),
+                        currentSongId = null,
+                        isPlaying = false,
+                        favoriteIds = emptySet(),
+                        bottomContentPadding = PaddingValues(),
+                        onBack = {},
+                        onPlaySong = { _, _ -> },
+                        onOpenAlbum = {},
+                        onOpenArtist = {},
+                        onOpenPlaylist = {},
+                        onSaveRecentSearch = {},
+                        onRemoveRecentSearch = {},
+                        onClearRecentSearches = {},
+                        onToggleFavorite = {},
+                        onPlayNext = {},
+                        onAddToQueue = {},
+                        onAddToPlaylist = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search_field").performTextInput("eminem bonnie")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search_top_result").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_row_s_bonnie").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_row_s_other").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("song_row_s_bonnie").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals("s_bonnie", openedMenuSongId)
     }
 }

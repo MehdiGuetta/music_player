@@ -49,7 +49,7 @@ class ResonancePlaybackService : MediaSessionService() {
         preferencesRepository = PlaybackPreferencesRepository(applicationContext)
         audioEffectsManager = AudioEffectsManager.getInstance(applicationContext)
         musicDao = ResonanceDatabase.getInstance(applicationContext).musicDao()
-        playHistoryTracker = PlayHistoryTracker { songId ->
+        playHistoryTracker = PlayHistoryTracker(thresholdMs = 5_000L) { songId ->
             historyWriteScope.launch {
                 musicDao.recordSongPlay(songId)
             }

@@ -357,8 +357,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = LyricsUiState(),
     )
 
+    fun lyricsOffsetForSong(songId: String): Long =
+        songOverrides.value[songId]?.lyricsOffsetMs ?: 0L
+
     fun setLyricsOffset(offsetMs: Long) {
         val songId = playbackState.value.currentSong?.id ?: return
+        setLyricsOffsetForSong(songId, offsetMs)
+    }
+
+    fun setLyricsOffsetForSong(songId: String, offsetMs: Long) {
         viewModelScope.launch { extrasRepository.setLyricsOffset(songId, offsetMs) }
     }
 
@@ -375,9 +382,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun chooseLyrics(candidate: LrcLibTrackDto) {
         val songId = playbackState.value.currentSong?.id ?: return
+        chooseLyricsForSong(songId, candidate)
+    }
+
+    fun chooseLyricsForSong(songId: String, candidate: LrcLibTrackDto) {
         viewModelScope.launch {
             extrasRepository.chooseLyrics(songId, candidate)
             lyricsReloadTick.value += 1
+            toast("Lyrics updated")
         }
     }
 

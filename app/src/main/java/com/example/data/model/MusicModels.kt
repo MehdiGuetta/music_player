@@ -192,7 +192,7 @@ data class AlbumDiscOrganization(
     val discGroups: List<AlbumDiscGroup>,
 )
 
-private fun songFolderKey(song: Song): String? {
+private fun discFolderKey(song: Song): String? {
     val rel = song.relativePath
         ?.replace('\\', '/')
         ?.trim()
@@ -298,7 +298,7 @@ private fun organizeAlbumDiscsByTags(songs: List<Song>): AlbumDiscOrganization {
                 inferredDiscSongs += targetDisc to song
             }
         } else {
-            val folders = noDiscWithTrack.map(::songFolderKey)
+            val folders = noDiscWithTrack.map(::discFolderKey)
             val allHaveFolders = folders.all { it != null }
             val distinctFolderCount = folders.filterNotNull().distinct().size
             val filenameDiscs = noDiscWithTrack.map(::inferDiscFromFilename)
@@ -308,7 +308,7 @@ private fun organizeAlbumDiscsByTags(songs: List<Song>): AlbumDiscOrganization {
             if (allHaveFolders && distinctFolderCount >= 2) {
                 val sortedByFolder = noDiscWithTrack.sortedWith(
                     compareBy<Song>(
-                        { songFolderKey(it).orEmpty() },
+                        { discFolderKey(it).orEmpty() },
                         { it.trackNumber!! },
                         { it.title.lowercase() },
                     ),
@@ -317,7 +317,7 @@ private fun organizeAlbumDiscsByTags(songs: List<Song>): AlbumDiscOrganization {
                 var currentFolder: String? = null
                 var currentBatch = mutableListOf<Song>()
                 for (song in sortedByFolder) {
-                    val folder = songFolderKey(song).orEmpty()
+                    val folder = discFolderKey(song).orEmpty()
                     if (currentFolder != null && folder != currentFolder) {
                         folderBatches += currentBatch
                         currentBatch = mutableListOf()

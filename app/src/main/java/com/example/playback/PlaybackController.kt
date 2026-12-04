@@ -106,11 +106,13 @@ class PlaybackController(
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
-            _uiState.update { it.copy(repeatMode = repeatMode.toOption()) }
+            mediaController?.let(::syncFromPlayer)
+                ?: _uiState.update { it.copy(repeatMode = repeatMode.toOption()) }
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+            mediaController?.let(::syncFromPlayer)
+                ?: _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -273,8 +275,19 @@ class PlaybackController(
             if (!controller.isPlaying) {
                 controller.play()
             }
-        } else if (controller.mediaItemCount > 0) {
-            controller.seekTo(0, 0L)
+        } else if (controller.repeatMode == Player.REPEAT_MODE_ALL && controller.mediaItemCount > 0) {
+            val firstIdx = if (!controller.currentTimeline.isEmpty) {
+                controller.currentTimeline.getFirstWindowIndex(controller.shuffleModeEnabled)
+                    .takeIf { it != C.INDEX_UNSET } ?: 0
+            } else {
+                0
+            }
+            controller.seekTo(firstIdx, 0L)
+            if (!controller.isPlaying) {
+                controller.play()
+            }
+        } else if (controller.repeatMode == Player.REPEAT_MODE_ONE && controller.mediaItemCount > 0) {
+            controller.seekTo(0L)
             if (!controller.isPlaying) {
                 controller.play()
             }
@@ -287,6 +300,14 @@ class PlaybackController(
             controller.seekTo(0L)
         } else if (controller.hasPreviousMediaItem()) {
             controller.seekToPreviousMediaItem()
+        } else if (controller.repeatMode == Player.REPEAT_MODE_ALL && controller.mediaItemCount > 0) {
+            val lastIdx = if (!controller.currentTimeline.isEmpty) {
+                controller.currentTimeline.getLastWindowIndex(controller.shuffleModeEnabled)
+                    .takeIf { it != C.INDEX_UNSET } ?: (controller.mediaItemCount - 1)
+            } else {
+                (controller.mediaItemCount - 1).coerceAtLeast(0)
+            }
+            controller.seekTo(lastIdx, 0L)
         } else {
             controller.seekTo(0L)
         }
@@ -296,7 +317,7 @@ class PlaybackController(
         val controller = mediaController ?: return
         val newValue = !controller.shuffleModeEnabled
         controller.shuffleModeEnabled = newValue
-        _uiState.update { it.copy(shuffleEnabled = newValue) }
+        syncFromPlayer(controller)
         scope.launch(Dispatchers.IO) {
             preferencesRepository.saveShuffleEnabled(newValue)
         }
@@ -310,17 +331,25 @@ class PlaybackController(
             RepeatModeOption.ONE -> RepeatModeOption.OFF
         }
         controller.repeatMode = nextOption.toPlayerRepeatMode()
-        _uiState.update { it.copy(repeatMode = nextOption) }
+        syncFromPlayer(controller)
         scope.launch(Dispatchers.IO) {
             preferencesRepository.saveRepeatMode(nextOption)
         }
     }
 
-    /** Always goes to the previous track (used by the swipe gesture), never restarts the song. */
+    /** Always goes to the previous track (used by the swipe gesture), never restarts unless Repeat OFF at start. */
     fun skipToPreviousTrack() {
         val controller = mediaController ?: return
         if (controller.hasPreviousMediaItem()) {
             controller.seekToPreviousMediaItem()
+        } else if (controller.repeatMode == Player.REPEAT_MODE_ALL && controller.mediaItemCount > 0) {
+            val lastIdx = if (!controller.currentTimeline.isEmpty) {
+                controller.currentTimeline.getLastWindowIndex(controller.shuffleModeEnabled)
+                    .takeIf { it != C.INDEX_UNSET } ?: (controller.mediaItemCount - 1)
+            } else {
+                (controller.mediaItemCount - 1).coerceAtLeast(0)
+            }
+            controller.seekTo(lastIdx, 0L)
         } else {
             controller.seekTo(0L)
         }
@@ -465,15 +494,21 @@ class PlaybackController(
             QueueSongItem(uid = mediaItem.queueUid(idx), song = song)
         }
         val resolvedQueue = resolvedQueueItems.map { it.song }
+        val repeatOption = player.repeatMode.toOption()
         val nextIndex = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }
-            ?: if (player.mediaItemCount > 1 && !player.currentTimeline.isEmpty) {
-                // skipNext() wraps to the start of the queue when there is no next item
+            ?: if (repeatOption == RepeatModeOption.ALL && player.mediaItemCount > 1 && !player.currentTimeline.isEmpty) {
                 player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled)
-                    .takeIf { it != player.currentMediaItemIndex }
+                    .takeIf { it != player.currentMediaItemIndex && it != C.INDEX_UNSET }
             } else {
                 null
             }
         val previousIndex = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET }
+            ?: if (repeatOption == RepeatModeOption.ALL && player.mediaItemCount > 1 && !player.currentTimeline.isEmpty) {
+                player.currentTimeline.getLastWindowIndex(player.shuffleModeEnabled)
+                    .takeIf { it != player.currentMediaItemIndex && it != C.INDEX_UNSET }
+            } else {
+                null
+            }
         val resolvedNextSong = nextIndex
             ?.takeIf { it in 0 until player.mediaItemCount }
             ?.let { librarySongsById[player.getMediaItemAt(it).mediaId] }

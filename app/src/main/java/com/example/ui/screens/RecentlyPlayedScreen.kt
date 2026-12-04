@@ -1,18 +1,22 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -20,8 +24,9 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -40,12 +44,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PlayedSongItem
 import com.example.data.model.Song
 import com.example.ui.components.SongRowItem
+import com.example.ui.components.glassCircle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,22 +80,19 @@ fun RecentlyPlayedScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
-            title = {
-                Text(
-                    text = "Recently played",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
+            title = { },
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .padding(start = 8.dp)
+                        .size(42.dp)
+                        .glassCircle()
                         .testTag("recently_played_back_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to songs",
+                        contentDescription = "Back",
                     )
                 }
             },
@@ -98,7 +101,9 @@ fun RecentlyPlayedScreen(
                     IconButton(
                         onClick = { showClearDialog = true },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .padding(end = 8.dp)
+                            .size(42.dp)
+                            .glassCircle()
                             .testTag("recently_played_clear_button"),
                     ) {
                         Icon(
@@ -114,30 +119,49 @@ fun RecentlyPlayedScreen(
             ),
         )
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Text(
+                text = "Listening history",
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${activeItems.size} track${if (activeItems.size == 1) "" else "s"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         if (mostPlayed.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf("Recent" to 0, "Most played" to 1).forEach { (label, index) ->
+                listOf("Recently played" to 0, "Most played" to 1).forEach { (label, index) ->
                     val isSelected = selectedTab == index
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                        ),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                    Box(
                         modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            )
                             .clickable { selectedTab = index }
-                            .padding(vertical = 8.dp),
-                    )
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
@@ -146,42 +170,45 @@ fun RecentlyPlayedScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                Button(
                     onClick = { onPlayAll(activeSongs, false) },
-                    modifier = Modifier.testTag("recently_played_play_all"),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("recently_played_play_all"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play all")
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Play all", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
-                TextButton(
+                Button(
                     onClick = { onPlayAll(activeSongs, true) },
-                    modifier = Modifier.testTag("recently_played_shuffle"),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("recently_played_shuffle"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Shuffle")
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Shuffle", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
 
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-
-        if (activeSongs.isEmpty()) {
+        if (activeItems.isEmpty()) {
             EmptyLibraryState(
                 icon = Icons.Rounded.History,
                 title = "No play history",
@@ -193,10 +220,12 @@ fun RecentlyPlayedScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
+                    top = 6.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
                 ),
             ) {
-                items(activeSongs, key = { it.id }) { song ->
+                items(activeItems, key = { it.song.id }) { item ->
+                    val song = item.song
                     val isActive by remember(song.id) {
                         derivedStateOf { currentSongIdState.value == song.id }
                     }
@@ -208,6 +237,7 @@ fun RecentlyPlayedScreen(
                         isActive = isActive,
                         isPlaying = isRowPlaying,
                         isFavorite = favoriteIds.contains(song.id),
+                        badgeText = if (item.playCount > 1 || selectedTab == 1) "${item.playCount}×" else null,
                         onClick = { clicked -> onSongClick(clicked, activeSongs) },
                         onToggleFavorite = onToggleFavorite,
                         onPlayNext = onPlayNext,

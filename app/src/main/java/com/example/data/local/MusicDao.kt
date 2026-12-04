@@ -44,10 +44,10 @@ interface MusicDao {
     suspend fun removePlaylistSong(playlistId: Long, songId: String)
 
     @Query("SELECT * FROM play_history ORDER BY lastPlayedAt DESC LIMIT :limit")
-    fun observeRecentlyPlayed(limit: Int = 12): Flow<List<PlayHistoryEntity>>
+    fun observeRecentlyPlayed(limit: Int = 50): Flow<List<PlayHistoryEntity>>
 
     @Query("SELECT * FROM play_history ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit")
-    fun observeMostPlayed(limit: Int = 12): Flow<List<PlayHistoryEntity>>
+    fun observeMostPlayed(limit: Int = 50): Flow<List<PlayHistoryEntity>>
 
     @Query("SELECT * FROM play_history WHERE songId = :songId LIMIT 1")
     suspend fun getPlayHistoryForSong(songId: String): PlayHistoryEntity?

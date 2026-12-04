@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +56,6 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
     onSkipNext: (() -> Unit)? = null,
     onSkipPrevious: (() -> Unit)? = null,
-    hazeState: HazeState? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
@@ -70,7 +68,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
-            .glassSurface(shape, hazeState)
+            .glassSurface(shape, MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
             // Swipe left = next, swipe right = previous, swipe up = open Now Playing
             .pointerInput(Unit) {
@@ -107,17 +105,17 @@ fun MiniPlayerBar(
                 .fillMaxWidth()
                 .height(60.dp)
                 .graphicsLayer { translationX = dragX * 0.35f }
-                .padding(start = 8.dp, end = 8.dp),
+                .padding(start = 10.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AlbumArtwork(
                 song = song,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape),
-                shape = CircleShape,
+                    .clip(RoundedCornerShape(12.dp)),
+                shape = RoundedCornerShape(12.dp),
                 iconSize = 18.dp,
-                artworkSize = 44.dp,
+                artworkSize = 88.dp,
                 crossfade = false,
             )
 
@@ -147,7 +145,7 @@ fun MiniPlayerBar(
                 IconButton(
                     onClick = onSkipNext,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .testTag("mini_player_next_button"),
                 ) {
                     Icon(
@@ -186,7 +184,7 @@ fun MiniPlayerBar(
             positionStateFlow = positionStateFlow,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 28.dp, vertical = 4.dp),
+                .padding(horizontal = 24.dp, vertical = 4.dp),
         )
     }
 }

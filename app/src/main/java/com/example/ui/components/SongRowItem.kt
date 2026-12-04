@@ -1,9 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,17 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -63,10 +52,13 @@ fun SongRowItem(
     showArtwork: Boolean = true,
     showTrackNumber: Boolean = false,
     showArtist: Boolean = true,
+    badgeText: String? = null,
     onRemoveFromPlaylist: ((String) -> Unit)? = null,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var showFallbackSheet by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val openSongMenu = LocalOpenSongMenu.current
+    val editSongInfo = LocalEditSongInfo.current
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -78,7 +70,11 @@ fun SongRowItem(
                     onClick = { onClick(song) },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuExpanded = true
+                        if (openSongMenu != null) {
+                            openSongMenu(song, onRemoveFromPlaylist)
+                        } else {
+                            showFallbackSheet = true
+                        }
                     },
                 )
                 .testTag("song_row_${song.id}"),
@@ -148,108 +144,36 @@ fun SongRowItem(
                         )
                     }
                 }
-            }
 
-            // Rows are separated by spacing in the modern design; `showDivider` is kept for API compatibility.
-        }
-
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.testTag("song_long_press_menu_${song.id}"),
-        ) {
-            DropdownMenuItem(
-                text = { Text("Play next") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        contentDescription = null,
+                if (!badgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = badgeText,
+                        style = TimecodeTextStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onPlayNext(song)
-                },
-                modifier = Modifier.testTag("menu_play_next_${song.id}"),
-            )
-            DropdownMenuItem(
-                text = { Text("Add to queue") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = null,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onAddToQueue(song)
-                },
-                modifier = Modifier.testTag("menu_add_to_queue_${song.id}"),
-            )
-            DropdownMenuItem(
-                text = { Text("Add to playlist") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = null,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onAddToPlaylist(song)
-                },
-                modifier = Modifier.testTag("menu_add_to_playlist_${song.id}"),
-            )
-            DropdownMenuItem(
-                text = { Text(if (isFavorite) "Remove from favorites" else "Add to favorites") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onToggleFavorite(song.id)
-                },
-                modifier = Modifier.testTag("favorite_toggle_${song.id}"),
-            )
-            val editSongInfo = LocalEditSongInfo.current
-            if (editSongInfo != null) {
-                DropdownMenuItem(
-                    text = { Text("Edit info") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        editSongInfo(song)
-                    },
-                    modifier = Modifier.testTag("menu_edit_info_${song.id}"),
-                )
-            }
-            if (onRemoveFromPlaylist != null) {
-                DropdownMenuItem(
-                    text = { Text("Remove from playlist") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.RemoveCircleOutline,
-                            contentDescription = null,
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onRemoveFromPlaylist(song.id)
-                    },
-                )
+                }
             }
         }
+    }
+
+    if (showFallbackSheet) {
+        SongMenuSheet(
+            song = song,
+            actions = SongMenuActions(
+                onPlayNext = { onPlayNext(song) },
+                onAddToQueue = { onAddToQueue(song) },
+                isFavorite = isFavorite,
+                onToggleFavorite = { onToggleFavorite(song.id) },
+                onAddToPlaylist = { onAddToPlaylist(song) },
+                onRemoveFromPlaylist = onRemoveFromPlaylist?.let { cb -> { cb(song.id) } },
+                onTagEditor = editSongInfo?.let { { it(song) } },
+            ),
+            onDismiss = { showFallbackSheet = false },
+        )
     }
 }

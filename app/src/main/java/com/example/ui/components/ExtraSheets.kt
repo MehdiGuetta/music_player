@@ -78,6 +78,9 @@ val LocalRequestOnlineArtwork = staticCompositionLocalOf<(Song) -> Unit> { {} }
 /** Opens the "Edit song info" sheet; null hides the menu entry. */
 val LocalEditSongInfo = staticCompositionLocalOf<((Song) -> Unit)?> { null }
 
+/** Opens the full song menu sheet for a song anywhere in the app. */
+val LocalOpenSongMenu = staticCompositionLocalOf<((Song, ((String) -> Unit)?) -> Unit)?> { null }
+
 fun onlineArtworkUrl(map: Map<String, String>, song: Song?): String? =
     song?.let { map[LibraryExtrasRepository.albumArtworkKey(it)] }
 

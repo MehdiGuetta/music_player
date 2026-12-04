@@ -1,67 +1,29 @@
 package com.example.ui.screens
 
-import com.example.ui.components.SongDetailsDialog
-import com.example.ui.components.SaveQueueDialog
-import com.example.ui.components.EditLyricsSheet
-import com.example.ui.components.SpeedPitchSheet
-import com.example.ui.components.SongMenuActions
-import com.example.ui.components.SongMenuSheet
-import com.example.ui.components.FullScreenLyrics
-import kotlinx.coroutines.launch
 import android.content.Intent
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.draw.shadow
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.Animatable
-import com.example.ui.components.rememberArtworkColor
-import com.example.ui.components.LyricsToolsSheet
-import com.example.ui.components.AudioSettingsSheet
-import com.example.ui.LyricsSearchState
-import com.example.data.remote.LrcLibTrackDto
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.animation.animateColorAsState
-import com.example.ui.components.glassCircle
-import com.example.data.model.LrcParser
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.border
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -70,28 +32,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -102,22 +62,14 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TimerOff
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,43 +77,71 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.Song
+import com.example.data.remote.LrcLibTrackDto
 import com.example.playback.PlaybackPositionState
 import com.example.playback.PlaybackUiState
+import com.example.ui.LyricsSearchState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.AudioSettingsSheet
+import com.example.ui.components.EditLyricsSheet
+import com.example.ui.components.FullScreenLyrics
+import com.example.ui.components.LyricsToolsSheet
 import com.example.ui.components.QueueBottomSheet
-import com.example.ui.components.SyncedLyricsCard
+import com.example.ui.components.SaveQueueDialog
+import com.example.ui.components.SongDetailsDialog
+import com.example.ui.components.SongMenuActions
+import com.example.ui.components.SongMenuSheet
+import com.example.ui.components.SpeedPitchSheet
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatSleepTimerRemaining
+import com.example.ui.components.glassCircle
+import com.example.ui.components.rememberArtworkColor
 import com.example.ui.theme.TimecodeTextStyle
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NowPlayingScreen(
@@ -233,13 +213,17 @@ fun NowPlayingScreen(
         animationSpec = tween(durationMillis = 600),
         label = "now_playing_artwork_tint",
     )
+    val audioTechSpec = rememberAudioTechSpec(song)
     val latestOnCollapse by rememberUpdatedState(onCollapse)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val screenHeightPx = constraints.maxHeight.toFloat()
+        val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-        // ---- Swipe down to close: the whole card follows the finger (like Oto Music) ----
+        // ---- Swipe down to close: the whole card slides down like Oto Music ----
         var dismissOffset by remember { mutableFloatStateOf(0f) }
+        val dragProgress = (dismissOffset / screenHeightPx).coerceIn(0f, 1f)
+        val topCornerRadius = ((dismissOffset / 36f).coerceIn(0f, 1f) * 28f).dp
+
         val dismissConnection = remember(screenHeightPx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -253,7 +237,7 @@ fun NowPlayingScreen(
                 }
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y > 0f && source == NestedScrollSource.Drag) {
+                    if (available.y > 0f && source == NestedScrollSource.UserInput) {
                         dismissOffset += available.y
                         return Offset(0f, available.y)
                     }
@@ -262,34 +246,46 @@ fun NowPlayingScreen(
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
                     if (dismissOffset <= 0f) return Velocity.Zero
-                    val shouldClose = dismissOffset > screenHeightPx * 0.22f || available.y > 1800f
+                    val shouldClose = dismissOffset > screenHeightPx * 0.22f || available.y > 1600f
                     val target = if (shouldClose) screenHeightPx else 0f
                     animate(
                         initialValue = dismissOffset,
                         targetValue = target,
-                        animationSpec = tween(durationMillis = if (shouldClose) 180 else 260),
+                        animationSpec = tween(durationMillis = if (shouldClose) 180 else 240),
                     ) { value, _ -> dismissOffset = value }
-                    if (shouldClose) latestOnCollapse()
+                    if (shouldClose) {
+                        latestOnCollapse()
+                    }
                     return available
                 }
             }
         }
 
+        // Dimmed backdrop behind the sliding card so the underlying library peers through
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f * (1f - dragProgress))),
+        )
+
+        val cardShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(0, dismissOffset.roundToInt()) }
-                .clip(RoundedCornerShape(topStart = if (dismissOffset > 0f) 28.dp else 0.dp, topEnd = if (dismissOffset > 0f) 28.dp else 0.dp))
+                .clip(cardShape)
                 .background(MaterialTheme.colorScheme.background)
                 .background(Brush.verticalGradient(listOf(tint, Color.Transparent)))
-                .nestedScroll(dismissConnection),
+                .nestedScroll(dismissConnection)
+                .testTag("now_playing_card"),
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                val artworkSize = minOf(maxWidth - 48.dp, (maxHeight - 400.dp).coerceAtLeast(200.dp))
+                val artworkSize = minOf(maxWidth - 64.dp, (maxHeight - 410.dp).coerceAtLeast(210.dp))
                 val minContentHeight = maxHeight
 
                 Column(
@@ -297,9 +293,19 @@ fun NowPlayingScreen(
                         .fillMaxWidth()
                         .heightIn(min = minContentHeight)
                         .verticalScroll(rememberScrollState())
-                        .padding(top = 4.dp, bottom = 12.dp),
+                        .padding(top = 6.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // Subtle swipe-down handle pill
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 6.dp)
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+                    )
+
                     // Top bar: close, "Playing from" album, menu
                     Row(
                         modifier = Modifier
@@ -310,7 +316,7 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = onCollapse,
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .glassCircle()
                                 .testTag("now_playing_collapse_button"),
                         ) {
@@ -343,7 +349,7 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = { showMenu = true },
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .glassCircle()
                                 .testTag("now_playing_menu_button"),
                         ) {
@@ -356,23 +362,21 @@ fun NowPlayingScreen(
                     }
 
                     Spacer(modifier = Modifier.weight(1f))
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // Square artwork carousel: swipe left/right to the real next/previous song
+                    // Square artwork carousel: swipe left/right to the real next/previous song (respects repeat & shuffle)
                     ArtworkCarousel(
                         current = song,
+                        queueIndex = playbackState.currentQueueIndex,
                         previous = playbackState.previousSong,
                         next = playbackState.nextSong,
                         artworkSize = artworkSize,
-                        showLyricsButton = lyricsState.isLoading || lyricsState.hasLyrics,
-                        lyricsLoading = lyricsState.isLoading,
-                        onOpenLyrics = { if (lyricsState.hasLyrics) showLyrics = true },
                         onSwipeToNext = onSkipNext,
                         onSwipeToPrevious = onSkipToPreviousTrack,
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     // Title + artist + favorite
                     Row(
@@ -429,7 +433,19 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    if (audioTechSpec != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = audioTechSpec,
+                            style = TimecodeTextStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("now_playing_audio_spec"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     // Controls: shuffle, previous, play/pause, next, repeat
                     Row(
@@ -533,8 +549,7 @@ fun NowPlayingScreen(
                         ActionIcon(
                             icon = if (showLyrics) Icons.Filled.Lyrics else Icons.Outlined.Lyrics,
                             description = "Lyrics",
-                            active = false,
-                            enabled = lyricsState.hasLyrics,
+                            active = lyricsState.hasLyrics,
                             testTag = "now_playing_lyrics_action",
                         ) { showLyrics = true }
                         ActionIcon(
@@ -565,9 +580,9 @@ fun NowPlayingScreen(
                 }
             }
 
-            // Full-screen lyrics slide up over the player
+            // Grand Spotify-style Full-screen lyrics slide up over the player
             AnimatedVisibility(
-                visible = showLyrics && (lyricsState.hasLyrics || lyricsState.isLoading),
+                visible = showLyrics,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
@@ -576,11 +591,26 @@ fun NowPlayingScreen(
                     lyricsState = lyricsState,
                     positionStateFlow = positionStateFlow,
                     isPlaying = playbackState.isPlaying,
+                    isFavorite = isFavorite,
                     backgroundColor = artworkColor,
                     onSeekTo = onSeekTo,
                     onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious,
+                    onToggleFavorite = onToggleFavorite,
                     onClose = { showLyrics = false },
                     onOpenLyricsTools = { showLyricsTools = true },
+                    onEditLyrics = if (onSaveLyrics != null) {
+                        {
+                            if (onLoadLyricsText != null) {
+                                onLoadLyricsText(song.id) { text -> editLyricsText = text }
+                            } else {
+                                editLyricsText = ""
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -590,6 +620,8 @@ fun NowPlayingScreen(
         SongMenuSheet(
             song = song,
             actions = SongMenuActions(
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
                 onEqualizer = onOpenEqualizer,
                 onSpeedAndPitch = { showSpeedSheet = true },
                 onAudioSettings = { showAudioSheet = true },
@@ -615,11 +647,18 @@ fun NowPlayingScreen(
                 onLyricsTools = { showLyricsTools = true },
                 onDetails = { showDetails = true },
                 onShare = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "audio/*"
-                        putExtra(Intent.EXTRA_STREAM, song.uri)
-                        putExtra(Intent.EXTRA_TEXT, "${song.title} — ${song.artist}")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val send = if (song.isSample) {
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "Listening to ${song.title} by ${song.artist} — ${song.album}")
+                        }
+                    } else {
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "audio/*"
+                            putExtra(Intent.EXTRA_STREAM, song.uri)
+                            putExtra(Intent.EXTRA_TEXT, "${song.title} — ${song.artist}")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                     }
                     runCatching { context.startActivity(Intent.createChooser(send, "Share song")) }
                 },
@@ -735,26 +774,24 @@ private fun ActionIcon(
 }
 
 /**
- * Square cover with the previous and next covers just off screen. Dragging slides all three;
- * letting go past the threshold finishes the slide and changes the song, so the side covers are
- * always the songs that will really play (shuffle and repeat included).
+ * Square cover with subtle peeking previous/next covers on the sides. Dragging horizontally
+ * changes tracks strictly following active Repeat and Shuffle settings; lyrics are hidden
+ * beneath the cover for a clean, modern Oto-style layout.
  */
 @Composable
 private fun ArtworkCarousel(
     current: Song,
+    queueIndex: Int,
     previous: Song?,
     next: Song?,
     artworkSize: Dp,
-    showLyricsButton: Boolean,
-    lyricsLoading: Boolean,
-    onOpenLyrics: () -> Unit,
     onSwipeToNext: () -> Unit,
     onSwipeToPrevious: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val gap = 20.dp
+    val gap = 14.dp
     val pagePx = with(density) { (artworkSize + gap).toPx() }
-    val thresholdPx = with(density) { 72.dp.toPx() }
+    val thresholdPx = with(density) { 68.dp.toPx() }
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val latestPrevious by rememberUpdatedState(previous)
@@ -762,8 +799,8 @@ private fun ArtworkCarousel(
     val latestOnNext by rememberUpdatedState(onSwipeToNext)
     val latestOnPrevious by rememberUpdatedState(onSwipeToPrevious)
 
-    // When the song changes (swipe, buttons, or auto-advance), recentre instantly
-    LaunchedEffect(current.id) { offsetX.snapTo(0f) }
+    // When the song or queue position changes, recentre cleanly
+    LaunchedEffect(current.id, queueIndex) { offsetX.snapTo(0f) }
 
     Box(
         modifier = Modifier
@@ -776,14 +813,18 @@ private fun ArtworkCarousel(
                             val value = offsetX.value
                             when {
                                 value < -thresholdPx && latestNext != null -> {
-                                    offsetX.animateTo(-pagePx, tween(220))
+                                    offsetX.animateTo(-pagePx, tween(200))
                                     latestOnNext()
+                                    delay(180)
+                                    if (offsetX.value != 0f) offsetX.snapTo(0f)
                                 }
                                 value > thresholdPx && latestPrevious != null -> {
-                                    offsetX.animateTo(pagePx, tween(220))
+                                    offsetX.animateTo(pagePx, tween(200))
                                     latestOnPrevious()
+                                    delay(180)
+                                    if (offsetX.value != 0f) offsetX.snapTo(0f)
                                 }
-                                else -> offsetX.animateTo(0f, spring(dampingRatio = 0.8f))
+                                else -> offsetX.animateTo(0f, spring(dampingRatio = 0.82f))
                             }
                         }
                     },
@@ -791,17 +832,19 @@ private fun ArtworkCarousel(
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         scope.launch {
-                            // Resist a little when there is nothing on that side
+                            val nextOffset = offsetX.value + dragAmount
+                            // Soft rubber-band resistance when there is no track on that side (e.g. Repeat OFF)
                             val resistance = when {
-                                offsetX.value + dragAmount < 0f && latestNext == null -> 0.3f
-                                offsetX.value + dragAmount > 0f && latestPrevious == null -> 0.3f
+                                nextOffset < 0f && latestNext == null -> 0.25f
+                                nextOffset > 0f && latestPrevious == null -> 0.25f
                                 else -> 1f
                             }
                             offsetX.snapTo(offsetX.value + dragAmount * resistance)
                         }
                     },
                 )
-            },
+            }
+            .testTag("now_playing_artwork_carousel"),
         contentAlignment = Alignment.Center,
     ) {
         previous?.let { song ->
@@ -810,54 +853,31 @@ private fun ArtworkCarousel(
         next?.let { song ->
             CarouselCover(song, artworkSize, translationX = offsetX.value + pagePx)
         }
-        Box(
-            modifier = Modifier
-                .size(artworkSize)
-                .graphicsLayer { translationX = offsetX.value },
-        ) {
-            CarouselCover(current, artworkSize, translationX = 0f)
-            if (showLyricsButton) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(12.dp)
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .border(4.dp, MaterialTheme.colorScheme.background, CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(enabled = !lyricsLoading, onClick = onOpenLyrics)
-                        .testTag("now_playing_lyrics_button"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (lyricsLoading) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Lyrics,
-                            contentDescription = "Show lyrics",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-            }
-        }
+        CarouselCover(
+            song = current,
+            size = artworkSize,
+            translationX = offsetX.value,
+            modifier = Modifier.testTag("now_playing_cover_art"),
+        )
     }
 }
 
 @Composable
-private fun CarouselCover(song: Song, size: Dp, translationX: Float) {
+private fun CarouselCover(
+    song: Song,
+    size: Dp,
+    translationX: Float,
+    modifier: Modifier = Modifier,
+) {
+    val coverShape = RoundedCornerShape(18.dp)
     AlbumArtwork(
         song = song,
-        modifier = Modifier
+        modifier = modifier
             .size(size)
+            .aspectRatio(1f)
             .graphicsLayer { this.translationX = translationX }
-            .shadow(elevation = 18.dp, shape = RoundedCornerShape(28.dp), clip = false),
-        shape = RoundedCornerShape(28.dp),
+            .shadow(elevation = 18.dp, shape = coverShape, clip = false),
+        shape = coverShape,
         iconSize = 72.dp,
         artworkSize = size * 2,
         crossfade = false,
@@ -865,44 +885,43 @@ private fun CarouselCover(song: Song, size: Dp, translationX: Float) {
 }
 
 @Composable
-private fun LyricsPreview(
-    lyricsState: LyricsUiState,
-    positionStateFlow: StateFlow<PlaybackPositionState>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val lines = lyricsState.syncedLines
-    val positionState by positionStateFlow.collectAsStateWithLifecycle()
-    val activeIndex by remember(lines) {
-        derivedStateOf { LrcParser.findActiveLineIndex(lines, positionState.currentPositionMs) }
-    }
-    val start = activeIndex.coerceAtLeast(0)
-
-    Column(
-        modifier = modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .testTag("now_playing_lyrics_preview"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (offset in 0..2) {
-            val line = lines.getOrNull(start + offset) ?: continue
-            Text(
-                text = line.text,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = if (offset == 0 && activeIndex >= 0) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+private fun rememberAudioTechSpec(song: Song): String? {
+    val context = LocalContext.current
+    var spec by remember(song.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.id) {
+        spec = withContext(Dispatchers.IO) {
+            if (song.isSample) {
+                return@withContext "WAV · Lossless · 44.1 kHz"
+            }
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, song.uri)
+                    val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                        ?.substringAfter('/')
+                        ?.uppercase(Locale.US)
+                        ?.replace("MPEG", "MP3")
+                        ?.replace("MP4", "AAC")
+                    val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                        ?.let { "${it / 1000} kb/s" }
+                    val sampleRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                            ?.toLongOrNull()
+                            ?.takeIf { it > 0L }
+                            ?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
+                    } else {
+                        null
+                    }
+                    listOfNotNull(mime, bitrate, sampleRate).joinToString("  ·  ").takeIf { it.isNotEmpty() }
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrNull()
         }
     }
+    return spec
 }
 
 @Composable
@@ -1026,143 +1045,7 @@ private fun NowPlayingSeekSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PlaybackSpeedBottomSheet(
-    currentSpeed: Float,
-    onDismiss: () -> Unit,
-    onSpeedChange: (Float) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = "Playback Speed",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Text(
-                        text = "Adjust tempo from 0.5x to 2.0x",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Text(
-                    text = formatPlaybackSpeed(currentSpeed),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("playback_speed_readout"),
-                )
-            }
-
-            Column {
-                Slider(
-                    value = currentSpeed.coerceIn(0.5f, 2.0f),
-                    onValueChange = { raw ->
-                        val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.5f, 2.0f)
-                        onSpeedChange(stepped)
-                    },
-                    valueRange = 0.5f..2.0f,
-                    steps = 29,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("playback_speed_slider"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "0.5x",
-                        style = TimecodeTextStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "1.0x",
-                        style = TimecodeTextStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "2.0x",
-                        style = TimecodeTextStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(end = 4.dp),
-            ) {
-                items(presets) { preset ->
-                    val selected = abs(currentSpeed - preset) < 0.025f
-                    Text(
-                        text = formatPlaybackSpeed(preset),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                        ),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier
-                            .clickable { onSpeedChange(preset) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
-                            .testTag("playback_speed_chip_${preset}"),
-                    )
-                }
-            }
-
-            if (abs(currentSpeed - 1.0f) > 0.01f) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(
-                        onClick = { onSpeedChange(1.0f) },
-                        modifier = Modifier.testTag("playback_speed_reset_button"),
-                    ) {
-                        Text("Reset to 1.0x")
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun formatPlaybackSpeed(speed: Float): String {
-    val rounded = (speed * 20f).roundToInt() / 20f
-    return if ((rounded * 100f).roundToInt() % 10 == 0) {
-        String.format(Locale.US, "%.1fx", rounded)
-    } else {
-        String.format(Locale.US, "%.2fx", rounded)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

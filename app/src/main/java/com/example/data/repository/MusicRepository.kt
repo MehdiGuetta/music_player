@@ -377,6 +377,10 @@ class MusicRepository(
                 artworkUri = drawableUri(R.drawable.img_cover_midnight_1796269446405),
                 fallbackDrawableResId = R.drawable.img_cover_midnight_1796269446405,
                 isSample = true,
+                trackNumber = 1,
+                discNumber = 1,
+                genre = "Electronic",
+                albumArtist = "Luna & Vesper",
             ),
             Song(
                 id = "sample_amber_solstice",
@@ -389,6 +393,10 @@ class MusicRepository(
                 artworkUri = drawableUri(R.drawable.img_cover_solstice_1796269446172),
                 fallbackDrawableResId = R.drawable.img_cover_solstice_1796269446172,
                 isSample = true,
+                trackNumber = 1,
+                discNumber = 1,
+                genre = "Ambient",
+                albumArtist = "Kairo Vale",
             ),
             Song(
                 id = "sample_emerald_echo",
@@ -401,6 +409,10 @@ class MusicRepository(
                 artworkUri = drawableUri(R.drawable.img_cover_emerald_1796269446368),
                 fallbackDrawableResId = R.drawable.img_cover_emerald_1796269446368,
                 isSample = true,
+                trackNumber = 1,
+                discNumber = 1,
+                genre = "Indie Instrumental",
+                albumArtist = "Moss & Glass",
             ),
             Song(
                 id = "sample_velvet_horizon",
@@ -413,6 +425,10 @@ class MusicRepository(
                 artworkUri = drawableUri(R.drawable.img_cover_velvet_1796269454389),
                 fallbackDrawableResId = R.drawable.img_cover_velvet_1796269454389,
                 isSample = true,
+                trackNumber = 1,
+                discNumber = 1,
+                genre = "Synthwave",
+                albumArtist = "Aria Sol",
             ),
         )
     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,16 +48,15 @@ import com.example.data.model.LrcParser
 import com.example.data.model.LyricLine
 import com.example.playback.PlaybackPositionState
 import com.example.ui.LyricsUiState
-import com.example.ui.theme.AppFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 private val LyricsLineTextStyle = TextStyle(
-    fontFamily = AppFontFamily,
-    fontWeight = FontWeight.ExtraBold,
-    fontSize = 27.sp,
-    lineHeight = 34.sp,
-    letterSpacing = (-0.4).sp,
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Black,
+    fontSize = 28.sp,
+    lineHeight = 36.sp,
+    letterSpacing = (-0.5).sp,
 )
 
 @Composable

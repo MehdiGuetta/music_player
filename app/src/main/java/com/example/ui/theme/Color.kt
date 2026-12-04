@@ -40,7 +40,6 @@ val LavenderCard = Color(0xFFC9A6F2)
 val OnLavenderCard = Color(0xFF1A1028)
 val LavenderDeep = Color(0xFF3B1F5C)
 
-// Translucent "glass" fills used by floating bars and round buttons
-val GlassFill = Color(0xB31E1E22)
-val GlassBorder = Color(0x26FFFFFF)
-val GlassHighlight = Color(0x14FFFFFF)
+// Crisp border for elevated pills and floating bars (no translucent liquid glass)
+val SurfaceOutlineSolid = Color(0xFF2C2C33)
+

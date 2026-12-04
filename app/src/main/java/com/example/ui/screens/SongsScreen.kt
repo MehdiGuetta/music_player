@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -141,6 +142,7 @@ fun SongsScreen(
     modifier: Modifier = Modifier,
     onPlayMostPlayed: (() -> Unit)? = null,
     onOpenMoreSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     pendingFolder: String? = null,
     onPendingFolderConsumed: () -> Unit = {},
 ) {
@@ -187,6 +189,10 @@ fun SongsScreen(
         }
     }
 
+    BackHandler(enabled = selectedGroup != null) {
+        selectedGroup = null
+    }
+
     Column(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -199,15 +205,8 @@ fun SongsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                val greeting = remember {
-                    when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
-                        in 5..11 -> "Good morning"
-                        in 12..17 -> "Good afternoon"
-                        else -> "Good evening"
-                    }
-                }
                 Text(
-                    text = greeting,
+                    text = "Songs",
                     style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("songs_title"),
@@ -231,7 +230,9 @@ fun SongsScreen(
             ) {
                 IconButton(
                     onClick = {
-                        if (isSearchExpanded) {
+                        if (onOpenSearch != null) {
+                            onOpenSearch()
+                        } else if (isSearchExpanded) {
                             onSearchQueryChange("")
                             isSearchExpanded = false
                         } else {
@@ -432,67 +433,64 @@ fun SongsScreen(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(start = 16.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Filter songs, artists, albums",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
+                            .testTag("songs_search_input"),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        onSearchQueryChange("")
+                        isSearchExpanded = false
+                    },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .minimumInteractiveComponentSize()
+                        .testTag("clear_search_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear and close search",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search songs, artists, albums",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFocusRequester)
-                                .testTag("songs_search_input"),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onSearchQueryChange("")
-                            isSearchExpanded = false
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("clear_search_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear and close search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
             }
         }
 

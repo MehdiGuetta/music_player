@@ -96,12 +96,20 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.Playlist
 import com.example.data.model.Song
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.ui.components.AddSongToPlaylistSheet
+import com.example.ui.components.AudioSettingsSheet
+import com.example.ui.components.EditLyricsSheet
 import com.example.ui.components.FloatingNavBar
 import com.example.ui.components.FloatingNavItem
+import com.example.ui.components.LocalOpenSongMenu
+import com.example.ui.components.LyricsToolsSheet
 import com.example.ui.components.MiniPlayerBar
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.example.ui.components.SaveQueueDialog
+import com.example.ui.components.SongDetailsDialog
+import com.example.ui.components.SongMenuActions
+import com.example.ui.components.SongMenuSheet
+import com.example.ui.components.SpeedPitchSheet
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.ArtistDetailScreen
@@ -192,8 +200,6 @@ internal fun ResonanceAppContent(
     val normalizeVolume by viewModel.normalizeVolume.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.currentLyricsOffsetMs.collectAsStateWithLifecycle()
     val lyricsSearchState by viewModel.lyricsCandidates.collectAsStateWithLifecycle()
-    // Content behind the floating bars is blurred through them
-    val hazeState = remember { HazeState() }
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val pendingFolder by viewModel.pendingFolder.collectAsStateWithLifecycle()
     var songPendingDelete by remember { mutableStateOf<Song?>(null) }
@@ -210,6 +216,16 @@ internal fun ResonanceAppContent(
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
+
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var menuRemoveFromPlaylist by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    var speedSheetOpen by remember { mutableStateOf(false) }
+    var audioSheetOpen by remember { mutableStateOf(false) }
+    var saveQueueDialogOpen by remember { mutableStateOf(false) }
+    var lyricsToolsSong by remember { mutableStateOf<Song?>(null) }
+    var editLyricsSong by remember { mutableStateOf<Song?>(null) }
+    var editLyricsInitialText by remember { mutableStateOf("") }
+    var detailsSong by remember { mutableStateOf<Song?>(null) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -475,26 +491,31 @@ internal fun ResonanceAppContent(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
+                    val isSearchScreen = currentDestination?.hasRoute<SearchRoute>() == true
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
                     ) {
-                        // Floating bars sit on top of the content, so lists reserve room for them.
                         val hasMiniPlayer = playbackState.currentSong != null
-                        val contentBottomPadding = if (useNavigationRail) {
+                        val contentBottomPadding = if (useNavigationRail || isSearchScreen) {
                             PaddingValues(0.dp)
                         } else {
                             PaddingValues(bottom = 12.dp + 64.dp + if (hasMiniPlayer) 68.dp else 0.dp)
                         }
+                        val openSongMenu: (Song, ((String) -> Unit)?) -> Unit = remember {
+                            { song, removeCb ->
+                                menuSong = song
+                                menuRemoveFromPlaylist = removeCb
+                            }
+                        }
 
-                        NavHost(
-                            navController = navController,
-                            startDestination = HomeRoute,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .hazeSource(state = hazeState),
-                        ) {
+                        CompositionLocalProvider(LocalOpenSongMenu provides openSongMenu) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = HomeRoute,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
                             composable<HomeRoute> {
                                 HomeScreen(
                                     allSongs = allSongs,
@@ -581,6 +602,7 @@ internal fun ResonanceAppContent(
                                     onOpenRecentlyPlayed = onOpenRecentlyPlayed,
                                     onPlayAll = onPlayAllSongs,
                                     onOpenMoreSettings = onOpenMoreSettings,
+                                    onOpenSearch = { navController.navigate(SearchRoute()) },
                                     pendingFolder = pendingFolder,
                                     onPendingFolderConsumed = viewModel::consumePendingFolder,
                                     onPlayMostPlayed = {
@@ -804,9 +826,10 @@ internal fun ResonanceAppContent(
                                     onAddToPlaylist = onAddToPlaylistRequest,
                                 )
                             }
+                            }
                         }
 
-                        if (!useNavigationRail) {
+                        if (!useNavigationRail && !isSearchScreen) {
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -828,13 +851,11 @@ internal fun ResonanceAppContent(
                                             onTogglePlayPause = viewModel::togglePlayPause,
                                             onSkipNext = viewModel::skipNext,
                                             onSkipPrevious = viewModel::skipPrevious,
-                                            hazeState = hazeState,
                                         )
                                     }
                                 }
 
                                 FloatingNavBar(
-                                    hazeState = hazeState,
                                     items = tabs.map { tab ->
                                         val selected = isTabSelected(tab.route)
                                         FloatingNavItem(
@@ -850,7 +871,7 @@ internal fun ResonanceAppContent(
                         }
                     }
 
-                    if (useNavigationRail) {
+                    if (useNavigationRail && !isSearchScreen) {
                         AnimatedVisibility(
                             visible = playbackState.currentSong != null,
                             enter = slideInVertically { it } + fadeIn(),
@@ -924,15 +945,19 @@ internal fun ResonanceAppContent(
                         viewModel.clearQueue()
                     },
                     onGoToAlbum = { song ->
-                        albums.firstOrNull { album -> album.songs.any { it.id == song.id } }?.let { album ->
+                        val match = albums.firstOrNull { album -> album.songs.any { it.id == song.id } }
+                            ?: albums.firstOrNull { album -> album.name.equals(song.album, ignoreCase = true) }
+                        if (match != null) {
                             onCollapseNowPlaying()
-                            navController.navigate(AlbumDetailRoute(album.key))
+                            navController.navigate(AlbumDetailRoute(match.key))
                         }
                     },
                     onGoToArtist = { song ->
-                        artists.firstOrNull { artist -> artist.songs.any { it.id == song.id } }?.let { artist ->
+                        val match = artists.firstOrNull { artist -> artist.songs.any { it.id == song.id } }
+                            ?: artists.firstOrNull { artist -> artist.name.equals(song.artist, ignoreCase = true) }
+                        if (match != null) {
                             onCollapseNowPlaying()
-                            navController.navigate(ArtistDetailRoute(artist.key))
+                            navController.navigate(ArtistDetailRoute(match.key))
                         }
                     },
                     onGoToAlbumArtist = { song ->
@@ -997,6 +1022,152 @@ internal fun ResonanceAppContent(
                 onDismiss = onDismissSheet,
                 onSelectPlaylist = onSelectPlaylist,
                 onCreateNewPlaylist = onCreateNewPlaylistForSong,
+            )
+        }
+
+        menuSong?.let { target ->
+            val removeCb = menuRemoveFromPlaylist
+            SongMenuSheet(
+                song = target,
+                actions = SongMenuActions(
+                    onPlayNext = { viewModel.playNext(target) },
+                    onAddToQueue = { viewModel.addToQueue(target) },
+                    isFavorite = favoriteIds.contains(target.id),
+                    onToggleFavorite = { viewModel.toggleFavorite(target.id) },
+                    onEqualizer = onOpenEqualizer,
+                    onSpeedAndPitch = { speedSheetOpen = true },
+                    onAudioSettings = { audioSheetOpen = true },
+                    onSaveQueue = if (playbackState.queue.isNotEmpty()) {
+                        { saveQueueDialogOpen = true }
+                    } else {
+                        null
+                    },
+                    onClearQueue = if (playbackState.queue.isNotEmpty()) {
+                        { viewModel.clearQueue() }
+                    } else {
+                        null
+                    },
+                    onGoToAlbum = {
+                        val match = albums.firstOrNull { album -> album.songs.any { it.id == target.id } }
+                            ?: albums.firstOrNull { album -> album.name.equals(target.album, ignoreCase = true) }
+                        if (match != null) navController.navigate(AlbumDetailRoute(match.key))
+                    },
+                    onGoToArtist = {
+                        val match = artists.firstOrNull { artist -> artist.songs.any { it.id == target.id } }
+                            ?: artists.firstOrNull { artist -> artist.name.equals(target.artist, ignoreCase = true) }
+                        if (match != null) navController.navigate(ArtistDetailRoute(match.key))
+                    },
+                    onGoToAlbumArtist = {
+                        val name = target.albumArtist ?: target.artist
+                        val artist = artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                        if (artist != null) {
+                            navController.navigate(ArtistDetailRoute(artist.key))
+                        } else {
+                            navController.navigate(SearchRoute(query = name, tab = SearchTab.ALBUM_ARTISTS.name))
+                        }
+                    },
+                    onGoToFolder = {
+                        viewModel.openFolder(songFolderKey(target))
+                        navigateToTab(SongsRoute)
+                    },
+                    onAddToPlaylist = { songToAddToPlaylist = target },
+                    onRemoveFromPlaylist = removeCb?.let { cb -> { cb(target.id) } },
+                    onTagEditor = { onEditSongInfo(target) },
+                    onEditLyrics = {
+                        viewModel.loadLyricsText(target.id) { text ->
+                            editLyricsInitialText = text
+                            editLyricsSong = target
+                        }
+                    },
+                    onLyricsTools = { lyricsToolsSong = target },
+                    onDetails = { detailsSong = target },
+                    onShare = {
+                        val send = if (target.isSample) {
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "Listening to ${target.title} by ${target.artist} — ${target.album}")
+                            }
+                        } else {
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "audio/*"
+                                putExtra(Intent.EXTRA_STREAM, target.uri)
+                                putExtra(Intent.EXTRA_TEXT, "${target.title} — ${target.artist}")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share song")) }
+                    },
+                    onDelete = if (!target.isSample) {
+                        {
+                            songPendingDelete = target
+                            viewModel.requestDeleteSong(target) { sender ->
+                                deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                ),
+                onDismiss = {
+                    menuSong = null
+                    menuRemoveFromPlaylist = null
+                },
+            )
+        }
+
+        if (speedSheetOpen) {
+            SpeedPitchSheet(
+                speed = playbackState.playbackSpeed,
+                pitch = playbackState.playbackPitch,
+                onSpeedChange = viewModel::setPlaybackSpeed,
+                onPitchChange = viewModel::setPlaybackPitch,
+                onDismiss = { speedSheetOpen = false },
+            )
+        }
+
+        if (audioSheetOpen) {
+            AudioSettingsSheet(
+                fadeSeconds = fadeSeconds,
+                normalizeVolume = normalizeVolume,
+                onFadeSecondsChange = viewModel::setFadeSeconds,
+                onNormalizeVolumeChange = viewModel::setNormalizeVolume,
+                onDismiss = { audioSheetOpen = false },
+            )
+        }
+
+        if (saveQueueDialogOpen) {
+            SaveQueueDialog(
+                songCount = playbackState.queue.size,
+                onSave = viewModel::saveQueueAsPlaylist,
+                onDismiss = { saveQueueDialogOpen = false },
+            )
+        }
+
+        lyricsToolsSong?.let { target ->
+            LyricsToolsSheet(
+                song = target,
+                offsetMs = viewModel.lyricsOffsetForSong(target.id),
+                searchState = lyricsSearchState,
+                onOffsetChange = { offset -> viewModel.setLyricsOffsetForSong(target.id, offset) },
+                onSearch = viewModel::searchLyrics,
+                onChoose = { candidate -> viewModel.chooseLyricsForSong(target.id, candidate) },
+                onDismiss = { lyricsToolsSong = null },
+            )
+        }
+
+        editLyricsSong?.let { target ->
+            EditLyricsSheet(
+                song = target,
+                initialText = editLyricsInitialText,
+                onSave = { text -> viewModel.saveEditedLyrics(target.id, text) },
+                onDismiss = { editLyricsSong = null },
+            )
+        }
+
+        detailsSong?.let { target ->
+            SongDetailsDialog(
+                song = target,
+                onDismiss = { detailsSong = null },
             )
         }
     }
