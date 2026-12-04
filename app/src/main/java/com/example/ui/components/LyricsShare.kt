@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.Image
 import com.example.R
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.text.font.FontFamily
@@ -316,18 +319,16 @@ fun LyricsShareCard(
         }
         Spacer(modifier = Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // App logo (the launcher icon: lime disc with equalizer bars)
             Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(textColor),
+                modifier = Modifier.size(22.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(background),
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_lime_foreground),
+                    contentDescription = "Resonance logo",
+                    // The icon file has adaptive-icon padding; draw it larger so the disc fills 22dp
+                    modifier = Modifier.requiredSize(37.dp),
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
