@@ -25,6 +25,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /** Exports a playlist as an .m3u file; null hides the menu entry. */
 val LocalExportPlaylist = staticCompositionLocalOf<((Playlist) -> Unit)?> { null }
 
+data class WidgetLaunchRequest(
+    val openNowPlaying: Boolean = false,
+    val openLyrics: Boolean = false,
+    val sequence: Int = 0,
+)
+
 /**
  * Entry point of the UI. Hosts app-wide sheets (song info editor, more settings) and the
  * file pickers used by playlist import/export and backup, then shows the main app content.
@@ -32,6 +38,7 @@ val LocalExportPlaylist = staticCompositionLocalOf<((Playlist) -> Unit)?> { null
 @Composable
 fun ResonanceApp(
     viewModel: MusicViewModel = viewModel(),
+    launchRequest: WidgetLaunchRequest = WidgetLaunchRequest(),
 ) {
     val context = LocalContext.current
     val onlineArtwork by viewModel.onlineArtwork.collectAsStateWithLifecycle()
@@ -90,6 +97,7 @@ fun ResonanceApp(
                 showMoreSettings = true
             },
             onEditSongInfo = onEditSongInfo,
+            launchRequest = launchRequest,
         )
 
         editingSong?.let { song ->

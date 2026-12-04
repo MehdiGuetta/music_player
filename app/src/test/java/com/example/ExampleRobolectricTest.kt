@@ -1,12 +1,20 @@
 package com.example
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.MediaStore
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,6 +47,12 @@ import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SearchTab
 import com.example.ui.theme.ResonanceTheme
+import com.example.data.model.LyricLine
+import com.example.widget.LyricsWidgetProvider
+import com.example.widget.NowPlayingWidgetProvider
+import com.example.widget.SquarePlayerWidgetProvider
+import com.example.widget.WidePlayerWidgetProvider
+import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -797,5 +811,132 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("song_row_s_bonnie").performTouchInput { longClick() }
         composeRule.waitForIdle()
         assertEquals("s_bonnie", openedMenuSongId)
+    }
+
+    @Test
+    fun `square widget formats elapsed, remaining, and progress accurately`() {
+        assertEquals("0:52", WidgetUpdater.formatWidgetDuration(52_000L))
+        assertEquals("-1:21", WidgetUpdater.formatWidgetRemaining(52_000L, 133_000L))
+        assertEquals("-0:00", WidgetUpdater.formatWidgetRemaining(0L, 0L))
+        assertEquals(0, WidgetUpdater.calculateWidgetProgress(10_000L, 0L))
+        assertEquals(500, WidgetUpdater.calculateWidgetProgress(60_000L, 120_000L))
+        assertEquals(1000, WidgetUpdater.calculateWidgetProgress(150_000L, 120_000L))
+    }
+
+    @Test
+    fun `square and compact widgets are registered and render state cleanly`() {
+        val receivers = context.packageManager.queryBroadcastReceivers(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE),
+            PackageManager.GET_META_DATA,
+        )
+        val receiverNames = receivers.map { it.activityInfo.name }.toSet()
+        assertTrue(receiverNames.contains(NowPlayingWidgetProvider::class.java.name))
+        assertTrue(receiverNames.contains(SquarePlayerWidgetProvider::class.java.name))
+        assertTrue(receiverNames.contains(WidePlayerWidgetProvider::class.java.name))
+        assertTrue(receiverNames.contains(LyricsWidgetProvider::class.java.name))
+
+        WidgetUpdater.update(
+            context = context,
+            title = "Midnight Drift",
+            artist = "Luna & Vesper",
+            isPlaying = true,
+            songId = "sample_midnight_drift",
+            artworkUri = null,
+            songUri = null,
+            positionMs = 52_000L,
+            durationMs = 133_000L,
+            isFavorite = true,
+        )
+        assertEquals("sample_midnight_drift", WidgetUpdater.currentSongId(context))
+
+        val manager = AppWidgetManager.getInstance(context)
+        val shadowManager = org.robolectric.Shadows.shadowOf(manager)
+        val squareId = shadowManager.createWidget(SquarePlayerWidgetProvider::class.java, R.layout.widget_square_player)
+        val wideId = shadowManager.createWidget(WidePlayerWidgetProvider::class.java, R.layout.widget_wide_player)
+        val lyricsId = shadowManager.createWidget(LyricsWidgetProvider::class.java, R.layout.widget_lyrics_player)
+
+        WidgetUpdater.renderSquare(context, manager, intArrayOf(squareId))
+        WidgetUpdater.renderWide(context, manager, intArrayOf(wideId))
+
+        val squareView = shadowManager.getViewFor(squareId)
+        assertEquals("Midnight Drift", squareView.findViewById<TextView>(R.id.widget_square_title).text.toString())
+        assertEquals("0:52", squareView.findViewById<TextView>(R.id.widget_square_elapsed).text.toString())
+        assertEquals("-1:21", squareView.findViewById<TextView>(R.id.widget_square_remaining).text.toString())
+        assertEquals(390, squareView.findViewById<ProgressBar>(R.id.widget_square_progress).progress)
+
+        val wideView = shadowManager.getViewFor(wideId)
+        assertEquals("Midnight Drift", wideView.findViewById<TextView>(R.id.widget_wide_title).text.toString())
+        assertEquals("0:52", wideView.findViewById<TextView>(R.id.widget_wide_elapsed).text.toString())
+        assertEquals("-1:21", wideView.findViewById<TextView>(R.id.widget_wide_remaining).text.toString())
+
+        val lines = listOf(
+            LyricLine(timestampMs = 10_000L, text = "First line"),
+            LyricLine(timestampMs = 45_000L, text = "Second active line"),
+            LyricLine(timestampMs = 60_000L, text = "Third upcoming line"),
+        )
+        WidgetUpdater.updateLyrics(context, "sample_midnight_drift", lines, emptyList())
+        WidgetUpdater.renderLyrics(context, manager, intArrayOf(lyricsId))
+
+        val lyricsView = shadowManager.getViewFor(lyricsId)
+        assertEquals("First line", lyricsView.findViewById<TextView>(R.id.widget_lyrics_prev).text.toString())
+        assertEquals("Second active line", lyricsView.findViewById<TextView>(R.id.widget_lyrics_current).text.toString())
+        assertEquals("Third upcoming line", lyricsView.findViewById<TextView>(R.id.widget_lyrics_next_line).text.toString())
+
+        WidgetUpdater.updateProgress(context, positionMs = 61_000L, durationMs = 133_000L, isPlaying = false)
+        WidgetUpdater.updateFavorite(context, songId = "sample_midnight_drift", isFavorite = false)
+
+        val updatedSquare = shadowManager.getViewFor(squareId)
+        assertEquals("1:01", updatedSquare.findViewById<TextView>(R.id.widget_square_elapsed).text.toString())
+        assertEquals("-1:12", updatedSquare.findViewById<TextView>(R.id.widget_square_remaining).text.toString())
+
+        val updatedLyrics = shadowManager.getViewFor(lyricsId)
+        assertEquals("Second active line", updatedLyrics.findViewById<TextView>(R.id.widget_lyrics_prev).text.toString())
+        assertEquals("Third upcoming line", updatedLyrics.findViewById<TextView>(R.id.widget_lyrics_current).text.toString())
+        assertEquals(View.GONE, updatedLyrics.findViewById<TextView>(R.id.widget_lyrics_next_line).visibility)
+
+        val compactId = shadowManager.createWidget(NowPlayingWidgetProvider::class.java, R.layout.widget_now_playing)
+        WidgetUpdater.renderCompact(context, manager, intArrayOf(compactId))
+        assertEquals(
+            "Midnight Drift",
+            shadowManager.getViewFor(compactId).findViewById<TextView>(R.id.widget_title).text.toString(),
+        )
+    }
+
+    @Test
+    fun `lyrics widget display helper handles intro, plain lyrics, and empty state`() {
+        val synced = listOf(
+            LyricLine(timestampMs = 15_000L, text = "Opening chorus"),
+            LyricLine(timestampMs = 30_000L, text = "Second verse"),
+        )
+        val intro = WidgetUpdater.resolveWidgetLyricsDisplay(
+            syncedLines = synced,
+            plainLines = emptyList(),
+            positionMs = 5_000L,
+            durationMs = 180_000L,
+            hasSong = true,
+            emptyText = "Lyrics unavailable",
+            tapHintText = "Tap to view",
+            nothingPlayingText = "Nothing playing",
+            tapToOpenText = "Tap to open",
+        )
+        assertNull(intro.previousLine)
+        assertEquals("• • •", intro.currentLine)
+        assertEquals("Opening chorus", intro.nextLine)
+        assertTrue(intro.highlightCurrentInAccent)
+
+        val plainMid = WidgetUpdater.resolveWidgetLyricsDisplay(
+            syncedLines = emptyList(),
+            plainLines = listOf("Line one", "Line two", "Line three", "Line four"),
+            positionMs = 60_000L,
+            durationMs = 120_000L,
+            hasSong = true,
+            emptyText = "Lyrics unavailable",
+            tapHintText = "Tap to view",
+            nothingPlayingText = "Nothing playing",
+            tapToOpenText = "Tap to open",
+        )
+        assertEquals("Line two", plainMid.previousLine)
+        assertEquals("Line three", plainMid.currentLine)
+        assertEquals("Line four", plainMid.nextLine)
     }
 }

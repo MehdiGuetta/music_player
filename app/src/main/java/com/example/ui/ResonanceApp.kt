@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -170,6 +171,7 @@ internal fun ResonanceAppContent(
     viewModel: MusicViewModel,
     onOpenMoreSettings: () -> Unit,
     onEditSongInfo: (Song) -> Unit,
+    launchRequest: WidgetLaunchRequest = WidgetLaunchRequest(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -214,8 +216,21 @@ internal fun ResonanceAppContent(
     var hasAskedPermission by rememberSaveable { mutableStateOf(false) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var openLyricsRequestCount by rememberSaveable { mutableIntStateOf(0) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
+
+    LaunchedEffect(launchRequest.sequence) {
+        if (launchRequest.sequence > 0) {
+            if (launchRequest.openNowPlaying) {
+                showNowPlaying = true
+            }
+            if (launchRequest.openLyrics) {
+                showNowPlaying = true
+                openLyricsRequestCount++
+            }
+        }
+    }
 
     var menuSong by remember { mutableStateOf<Song?>(null) }
     var menuRemoveFromPlaylist by remember { mutableStateOf<((String) -> Unit)?>(null) }
@@ -927,6 +942,7 @@ internal fun ResonanceAppContent(
                     onJumpToQueueIndex = viewModel::jumpToQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
+                    openLyricsRequestCount = openLyricsRequestCount,
                     fadeSeconds = fadeSeconds,
                     normalizeVolume = normalizeVolume,
                     onFadeSecondsChange = viewModel::setFadeSeconds,

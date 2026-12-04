@@ -38,6 +38,7 @@ import com.example.playback.EqualizerUiState
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackPositionState
 import com.example.playback.PlaybackUiState
+import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -594,6 +595,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            lyricsState.collect { state ->
+                val songId = state.songId
+                if (!state.isLoading && !songId.isNullOrBlank()) {
+                    WidgetUpdater.updateLyrics(
+                        context = getApplication(),
+                        songId = songId,
+                        syncedLines = state.syncedLines,
+                        plainLines = state.plainLines,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
             hasAudioPermission
                 .flatMapLatest { granted ->
                     if (granted) {
@@ -735,7 +749,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(songId: String) {
         viewModelScope.launch {
+            val wasFavorite = songId in favoriteIds.value
             musicRepository.toggleFavorite(songId)
+            WidgetUpdater.updateFavorite(getApplication(), songId, !wasFavorite)
         }
     }
 

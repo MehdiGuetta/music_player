@@ -187,11 +187,17 @@ fun NowPlayingScreen(
     onSaveLyrics: ((songId: String, text: String) -> Unit)? = null,
     onLoadLyricsText: ((songId: String, onLoaded: (String) -> Unit) -> Unit)? = null,
     onDeleteSong: ((Song) -> Unit)? = null,
+    openLyricsRequestCount: Int = 0,
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showLyrics by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openLyricsRequestCount) {
+        if (openLyricsRequestCount > 0) {
+            showLyrics = true
+        }
+    }
     var showMenu by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }

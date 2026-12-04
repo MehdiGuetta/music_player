@@ -21,13 +21,17 @@ import com.example.MainActivity
 import com.example.data.local.MusicDao
 import com.example.data.local.PlaybackPreferencesRepository
 import com.example.data.local.ResonanceDatabase
+import com.example.data.model.Song
+import com.example.data.repository.MusicRepository
 import com.example.widget.WidgetUpdater
+import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -37,11 +41,14 @@ class ResonancePlaybackService : MediaSessionService() {
     private lateinit var preferencesRepository: PlaybackPreferencesRepository
     private lateinit var audioEffectsManager: AudioEffectsManager
     private lateinit var musicDao: MusicDao
+    private lateinit var musicRepository: MusicRepository
     private lateinit var playHistoryTracker: PlayHistoryTracker
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val historyWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var listeningTickerJob: Job? = null
+    private var lyricsLoadJob: Job? = null
     private var smartVolume: SmartVolumeController? = null
+    private var favoriteIds: Set<String> = emptySet()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -49,6 +56,7 @@ class ResonancePlaybackService : MediaSessionService() {
         preferencesRepository = PlaybackPreferencesRepository(applicationContext)
         audioEffectsManager = AudioEffectsManager.getInstance(applicationContext)
         musicDao = ResonanceDatabase.getInstance(applicationContext).musicDao()
+        musicRepository = MusicRepository(applicationContext, musicDao)
         playHistoryTracker = PlayHistoryTracker(thresholdMs = 5_000L) { songId ->
             historyWriteScope.launch {
                 musicDao.recordSongPlay(songId)
@@ -98,6 +106,20 @@ class ResonancePlaybackService : MediaSessionService() {
             }
         }
 
+        serviceScope.launch {
+            musicDao.observeFavoriteIds().collect { ids ->
+                favoriteIds = ids.toSet()
+                val currentId = player.currentMediaItem?.mediaId
+                if (!currentId.isNullOrBlank()) {
+                    WidgetUpdater.updateFavorite(
+                        context = applicationContext,
+                        songId = currentId,
+                        isFavorite = currentId in favoriteIds,
+                    )
+                }
+            }
+        }
+
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
@@ -120,13 +142,31 @@ class ResonancePlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 playHistoryTracker.onTrackChanged(
                     songId = mediaItem?.mediaId,
                     isPlaying = player.isPlaying,
                 )
                 smartVolume?.onMediaItemTransition(reason)
                 persistCurrentSnapshot(player)
+                updateWidget(player)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
+                    updateWidget(player)
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                updateWidgetProgress(player)
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
                 updateWidget(player)
             }
         })
@@ -220,12 +260,84 @@ class ResonancePlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    private fun resolveDurationMs(player: Player): Long {
+        val raw = player.duration
+        if (raw > 0L && raw != C.TIME_UNSET) return raw
+        return player.currentMediaItem?.mediaMetadata?.extras
+            ?.getLong(PlaybackController.EXTRA_DURATION_MS, 0L)
+            ?.coerceAtLeast(0L)
+            ?: 0L
+    }
+
     private fun updateWidget(player: Player) {
-        val metadata = player.currentMediaItem?.mediaMetadata
+        val currentItem = player.currentMediaItem
+        val metadata = currentItem?.mediaMetadata
+        val songId = currentItem?.mediaId
+        val durationMs = resolveDurationMs(player)
         WidgetUpdater.update(
             context = applicationContext,
             title = metadata?.title?.toString(),
             artist = metadata?.artist?.toString(),
+            isPlaying = player.isPlaying,
+            songId = songId,
+            artworkUri = metadata?.artworkUri?.toString(),
+            songUri = currentItem?.localConfiguration?.uri?.toString(),
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = durationMs,
+            isFavorite = songId != null && songId in favoriteIds,
+        )
+        maybeLoadWidgetLyrics(currentItem, durationMs)
+    }
+
+    private fun maybeLoadWidgetLyrics(currentItem: MediaItem?, durationMs: Long) {
+        val songId = currentItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+        if (!WidgetUpdater.hasLyricsWidgets(applicationContext)) return
+        if (WidgetUpdater.currentLyricsSongId(applicationContext) == songId) return
+        val metadata = currentItem.mediaMetadata
+        val uri = currentItem.localConfiguration?.uri ?: Uri.EMPTY
+        val stubSong = Song(
+            id = songId,
+            title = metadata.title?.toString().orEmpty().ifBlank { "Unknown" },
+            artist = metadata.artist?.toString().orEmpty().ifBlank { "Unknown Artist" },
+            album = metadata.albumTitle?.toString().orEmpty().ifBlank { "Single" },
+            durationMs = durationMs,
+            dateAddedSec = 0L,
+            uri = uri,
+            artworkUri = metadata.artworkUri,
+        )
+        lyricsLoadJob?.cancel()
+        lyricsLoadJob = serviceScope.launch {
+            val folderUri = runCatching { preferencesRepository.lyricsFolderUriFlow.first() }.getOrNull()
+            val fetchOnline = runCatching { preferencesRepository.fetchLyricsOnlineFlow.first() }.getOrDefault(true)
+            val content = runCatching {
+                musicRepository.loadLyricsForSong(
+                    song = stubSong,
+                    lyricsFolderUri = folderUri,
+                    fetchOnline = fetchOnline,
+                )
+            }.getOrNull() ?: return@launch
+            val offsetMs = runCatching { musicDao.getSongOverride(songId)?.lyricsOffsetMs }.getOrNull() ?: 0L
+            val shiftedSynced = if (offsetMs == 0L) {
+                content.syncedLines
+            } else {
+                content.syncedLines.map { line ->
+                    line.copy(timestampMs = (line.timestampMs + offsetMs).coerceAtLeast(0L))
+                }
+            }
+            WidgetUpdater.updateLyrics(
+                context = applicationContext,
+                songId = songId,
+                syncedLines = shiftedSynced,
+                plainLines = content.plainLines,
+            )
+        }
+    }
+
+    private fun updateWidgetProgress(player: Player) {
+        WidgetUpdater.updateProgress(
+            context = applicationContext,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = resolveDurationMs(player),
             isPlaying = player.isPlaying,
         )
     }
@@ -236,6 +348,11 @@ class ResonancePlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(1_000L)
                 playHistoryTracker.tick()
+                mediaSession?.player?.let { player ->
+                    if (player.isPlaying) {
+                        updateWidgetProgress(player)
+                    }
+                }
             }
         }
     }

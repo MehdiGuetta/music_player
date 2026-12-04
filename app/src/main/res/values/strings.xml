@@ -1,6 +1,20 @@
 <resources>
     <string name="app_name">Resonance</string>
     <string name="widget_description">Now playing with play, pause and skip controls</string>
+    <string name="widget_compact_label">Compact Player (4×1)</string>
+    <string name="widget_square_label">Album Card (3×3)</string>
+    <string name="widget_square_description">3×3 square album card with share, favorite, progress bar and playback controls</string>
+    <string name="widget_wide_label">Album Card (3×2)</string>
+    <string name="widget_wide_description">3×2 album cover card with progress bar, favorite, share and playback controls</string>
+    <string name="widget_lyrics_label">Live Lyrics</string>
+    <string name="widget_lyrics_description">Synced bold lyrics card with album backdrop and playback controls</string>
     <string name="widget_nothing_playing">Nothing playing</string>
     <string name="widget_tap_to_open">Tap to open Resonance</string>
+    <string name="widget_lyrics_empty">Lyrics unavailable</string>
+    <string name="widget_lyrics_tap_hint">Tap to view or search lyrics</string>
+    <string name="widget_share">Share song</string>
+    <string name="widget_favorite">Toggle favorite</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_play_pause">Play or pause</string>
 </resources>
