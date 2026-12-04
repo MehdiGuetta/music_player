@@ -130,6 +130,31 @@ class LibraryExtrasRepository(
         )
     }
 
+    /** Saves lyrics typed in "Edit lyrics". LRC timestamps make them synced; blank text removes the edit. */
+    suspend fun saveEditedLyrics(songId: String, text: String) = withContext(Dispatchers.IO) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            musicDao.deleteLyricsCache(songId)
+            return@withContext
+        }
+        val isSynced = com.example.data.model.LrcParser.parse(trimmed).isNotEmpty()
+        musicDao.upsertLyricsCache(
+            LyricsCacheEntity(
+                songId = songId,
+                status = if (isSynced) "USER_SYNCED" else "USER_PLAIN",
+                syncedLyrics = if (isSynced) trimmed else null,
+                plainLyrics = if (isSynced) null else trimmed,
+                fetchedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** Raw text of the current lyrics for the editor (user edit, then cached download). */
+    suspend fun currentLyricsText(songId: String): String = withContext(Dispatchers.IO) {
+        val cached = musicDao.getLyricsCache(songId) ?: return@withContext ""
+        cached.syncedLyrics?.takeIf { it.isNotBlank() } ?: cached.plainLyrics.orEmpty()
+    }
+
     // ---------- Online cover art (iTunes Search API, no key needed) ----------
 
     val onlineArtworkFlow: Flow<Map<String, String>> = musicDao.observeOnlineArtwork().map { list ->

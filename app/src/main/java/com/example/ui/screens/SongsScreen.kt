@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.LibrarySortPreferences
 import com.example.data.model.PlayedSongItem
 import com.example.data.model.Song
+import com.example.data.model.songFolderKey
 import com.example.data.model.SortOption
 import com.example.ui.components.SongRowItem
 
@@ -140,9 +141,19 @@ fun SongsScreen(
     modifier: Modifier = Modifier,
     onPlayMostPlayed: (() -> Unit)? = null,
     onOpenMoreSettings: (() -> Unit)? = null,
+    pendingFolder: String? = null,
+    onPendingFolderConsumed: () -> Unit = {},
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
     var selectedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Go to folder" from the song menu opens that folder here
+    LaunchedEffect(pendingFolder) {
+        if (pendingFolder != null) {
+            selectedFilter = HomeFilter.FOLDERS
+            selectedGroup = pendingFolder
+            onPendingFolderConsumed()
+        }
+    }
     val folderGroups = remember(songs) { groupSongsByFolder(songs) }
     val genreGroups = remember(songs) { songs.groupBy { it.genre ?: "Unknown genre" }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value } }
     val visibleSongs: List<Song> = remember(songs, selectedFilter, selectedGroup, mostPlayed, favoriteIds, folderGroups, genreGroups) {
@@ -1259,11 +1270,7 @@ private enum class HomeFilter(val label: String) {
 
 /** Groups songs by the folder they are stored in (e.g. "Music/Ed Sheeran"). */
 private fun groupSongsByFolder(songs: List<Song>): Map<String, List<Song>> {
-    return songs.groupBy { song ->
-        song.relativePath?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-            ?: song.filePath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
-            ?: "Other"
-    }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value }
+    return songs.groupBy(::songFolderKey).entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value }
 }
 
 @Composable

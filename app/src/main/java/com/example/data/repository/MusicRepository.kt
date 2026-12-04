@@ -217,6 +217,7 @@ class MusicRepository(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.DISC_NUMBER)
                 add(MediaStore.Audio.Media.GENRE)
+                add(MediaStore.Audio.Media.ALBUM_ARTIST)
             }
             add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -250,6 +251,11 @@ class MusicRepository(
                 }
                 val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else {
+                    -1
+                }
+                val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
                 } else {
                     -1
                 }
@@ -299,6 +305,11 @@ class MusicRepository(
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol) else null
+                    val albumArtist = if (albumArtistCol >= 0) {
+                        cursor.getString(albumArtistCol)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
+                    } else {
+                        null
+                    }
                     val genre = if (genreCol >= 0) {
                         cursor.getString(genreCol)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
                     } else {
@@ -329,6 +340,7 @@ class MusicRepository(
                             trackNumber = trackTag.trackNumber,
                             discNumber = discNumber,
                             genre = genre,
+                            albumArtist = albumArtist,
                         )
                     )
                 }
@@ -460,6 +472,15 @@ class MusicRepository(
         fetchOnline: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
     ): LyricsContent = withContext(Dispatchers.IO) {
+        // 0. Lyrics the user typed or pasted in "Edit lyrics" always win
+        val userEdited = musicDao.getLyricsCache(song.id)
+        if (userEdited != null && userEdited.status.startsWith("USER")) {
+            val synced = LrcParser.parse(userEdited.syncedLyrics.orEmpty())
+            if (synced.isNotEmpty()) return@withContext LyricsContent(syncedLines = synced)
+            val plain = parsePlainLyrics(userEdited.plainLyrics.orEmpty())
+            if (plain.isNotEmpty()) return@withContext LyricsContent(plainLines = plain)
+        }
+
         // 1. User-chosen SAF lyrics folder takes highest priority
         if (!lyricsFolderUri.isNullOrBlank()) {
             val safLrc = readLrcFromSafFolder(song, lyricsFolderUri)

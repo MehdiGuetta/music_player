@@ -103,6 +103,9 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLyricsCache(entry: LyricsCacheEntity)
 
+    @Query("DELETE FROM lyrics_cache WHERE songId = :songId")
+    suspend fun deleteLyricsCache(songId: String)
+
     @Query("DELETE FROM lyrics_cache")
     suspend fun clearLyricsCache()
 }
