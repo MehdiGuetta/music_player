@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -53,9 +55,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 private val LyricsLineTextStyle = TextStyle(
     fontFamily = FontFamily.SansSerif,
-    fontWeight = FontWeight.Black,
-    fontSize = 28.sp,
-    lineHeight = 36.sp,
+    fontWeight = FontWeight.ExtraBold,
+    fontSize = 27.sp,
+    lineHeight = 35.sp,
     letterSpacing = (-0.5).sp,
 )
 
@@ -175,7 +177,6 @@ private fun SyncedLyricsList(
     }
 
     val activeColor = MaterialTheme.colorScheme.onSurface
-    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
     LazyColumn(
         state = listState,
@@ -191,19 +192,41 @@ private fun SyncedLyricsList(
             key = { index, line -> "${index}_${line.timestampMs}" },
         ) { index, line ->
             val isActive = index == activeLineIndex
+            val distance = if (activeLineIndex >= 0) index - activeLineIndex else index + 1
+            val targetAlpha = when {
+                isActive -> 1f
+                manualScrollActive -> 0.72f
+                distance == 1 -> 0.60f
+                distance == 2 -> 0.44f
+                distance > 2 -> 0.32f
+                distance == -1 -> 0.30f
+                else -> 0.22f
+            }
             val animatedColor by animateColorAsState(
-                targetValue = if (isActive) activeColor else inactiveColor,
+                targetValue = activeColor.copy(alpha = targetAlpha),
                 animationSpec = tween(durationMillis = 220),
                 label = "lyric_color_$index",
             )
+            val scale by animateFloatAsState(
+                targetValue = if (isActive) 1.03f else 0.98f,
+                animationSpec = tween(durationMillis = 220),
+                label = "lyric_scale_$index",
+            )
             val interactionSource = remember { MutableInteractionSource() }
             Text(
-                text = line.text,
-                style = LyricsLineTextStyle,
+                text = line.text.ifBlank { "•  •  •" },
+                style = LyricsLineTextStyle.copy(
+                    fontWeight = if (isActive) FontWeight.Black else FontWeight.ExtraBold,
+                ),
                 color = animatedColor,
                 textAlign = TextAlign.Start,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,

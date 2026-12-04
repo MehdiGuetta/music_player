@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +28,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.height
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PlaybackPreferencesRepository
@@ -39,6 +42,9 @@ import com.example.data.model.groupSongsIntoArtists
 import com.example.data.model.parseMediaStoreDiscNumber
 import com.example.data.model.parseMediaStoreTrack
 import com.example.data.repository.MusicRepository
+import com.example.playback.PlaybackPositionState
+import com.example.ui.LyricsUiState
+import com.example.ui.components.FullScreenLyrics
 import com.example.ui.components.LocalOpenSongMenu
 import com.example.ui.components.SongRowItem
 import com.example.ui.components.formatDuration
@@ -53,6 +59,7 @@ import com.example.widget.NowPlayingWidgetProvider
 import com.example.widget.SquarePlayerWidgetProvider
 import com.example.widget.WidePlayerWidgetProvider
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -938,5 +945,107 @@ class ExampleRobolectricTest {
         assertEquals("Line two", plainMid.previousLine)
         assertEquals("Line three", plainMid.currentLine)
         assertEquals("Line four", plainMid.nextLine)
+    }
+
+    @Test
+    fun `full screen lyrics displays bold synced lines, tap-to-seek, and resizes play pause section`() {
+        val song = Song(
+            id = "fs_1",
+            title = "Bandito",
+            artist = "Twenty One Pilots",
+            album = "Trench",
+            durationMs = 331_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+        )
+        val synced = listOf(
+            LyricLine(timestampMs = 5_000L, text = "I'm a ban-, I'm a bandito"),
+            LyricLine(timestampMs = 20_000L, text = "But I recently discovered it's a heatless fire"),
+            LyricLine(timestampMs = 45_000L, text = "Like nicknames they give themselves to uninspire"),
+        )
+        val positionFlow = MutableStateFlow(
+            PlaybackPositionState(currentPositionMs = 22_000L, durationMs = 331_000L),
+        )
+        var seekedTo: Long? = null
+        var playPauseToggles = 0
+
+        composeRule.setContent {
+            ResonanceTheme {
+                FullScreenLyrics(
+                    song = song,
+                    lyricsState = LyricsUiState(
+                        songId = song.id,
+                        syncedLines = synced,
+                    ),
+                    positionStateFlow = positionFlow,
+                    isPlaying = true,
+                    isFavorite = false,
+                    backgroundColor = null,
+                    onSeekTo = { seekedTo = it },
+                    onTogglePlayPause = { playPauseToggles++ },
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onToggleFavorite = {},
+                    onClose = {},
+                    onOpenLyricsTools = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("full_screen_lyrics").assertIsDisplayed()
+        composeRule.onNodeWithTag("full_screen_lyric_active").assertIsDisplayed()
+        composeRule.onNodeWithText("But I recently discovered it's a heatless fire").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_controls_resizer").assertIsDisplayed()
+
+        // Tap upcoming line seeks to its timestamp
+        composeRule.onNodeWithTag("full_screen_lyric_2").performClick()
+        composeRule.waitForIdle()
+        assertEquals(45_000L, seekedTo)
+
+        // Full dock size initially
+        val fullDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        val fullPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+
+        // Tap resizer -> Compact dock
+        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
+        composeRule.waitForIdle()
+        val compactDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        val compactPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        assertTrue(compactDockHeight < fullDockHeight)
+        assertTrue(compactPlayHeight < fullPlayHeight)
+
+        // Play/Pause button still works in Compact mode
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, playPauseToggles)
+
+        // Tap resizer -> Mini bar mode
+        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
+        composeRule.waitForIdle()
+        val miniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        val miniPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        assertTrue(miniDockHeight < compactDockHeight)
+        assertTrue(miniPlayHeight < compactPlayHeight)
+
+        // Play/Pause button still works in Mini mode
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, playPauseToggles)
+
+        // Tap resizer -> expands back to Full mode
+        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
+        composeRule.waitForIdle()
+        val restoredPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        assertEquals(fullPlayHeight.value, restoredPlayHeight.value, 1f)
+
+        // Vertical drag down on resizer shrinks dock below full height
+        composeRule.onNodeWithTag("lyrics_controls_resizer").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 350f)
+        }
+        composeRule.waitForIdle()
+        val draggedDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertTrue(draggedDockHeight < fullDockHeight)
     }
 }
