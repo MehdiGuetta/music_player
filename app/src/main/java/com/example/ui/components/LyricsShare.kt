@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
  * While it is empty, "Instagram" still works through Instagram's normal share screen; with it,
  * the card goes straight into a new Story like Spotify.
  */
-const val FACEBOOK_APP_ID = ""
+const val FACEBOOK_APP_ID = "1668535558068374"
 
 /** Most lines that fit nicely on a share card. */
 const val MAX_SHARED_LYRIC_LINES = 6
