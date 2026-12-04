@@ -227,12 +227,21 @@ fun NowPlayingScreen(
 
         // ---- Swipe down to close: the whole card slides down like Oto Music ----
         var dismissOffset by remember { mutableFloatStateOf(0f) }
+        // Swipe up on the card opens the lyrics
+        var openLyricsPull by remember { mutableFloatStateOf(0f) }
+        val openLyricsThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
         val dragProgress = (dismissOffset / screenHeightPx).coerceIn(0f, 1f)
         val topCornerRadius = ((dismissOffset / 36f).coerceIn(0f, 1f) * 28f).dp
 
         val dismissConnection = remember(screenHeightPx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    // Changing direction during a swipe-up cancels the lyrics pull first
+                    if (available.y > 0f && openLyricsPull > 0f) {
+                        val consumed = minOf(available.y, openLyricsPull)
+                        openLyricsPull -= consumed
+                        return Offset(0f, consumed)
+                    }
                     // Dragging back up while the card is pulled down moves the card first
                     if (available.y < 0f && dismissOffset > 0f) {
                         val consumed = maxOf(available.y, -dismissOffset)
@@ -247,10 +256,21 @@ fun NowPlayingScreen(
                         dismissOffset += available.y
                         return Offset(0f, available.y)
                     }
+                    // Swiping up with nothing left to scroll: pull towards the lyrics
+                    if (available.y < 0f && source == NestedScrollSource.UserInput && !showLyrics) {
+                        openLyricsPull += -available.y
+                        return Offset(0f, available.y)
+                    }
                     return Offset.Zero
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (openLyricsPull > 0f) {
+                        val open = openLyricsPull > openLyricsThresholdPx || available.y < -1400f
+                        openLyricsPull = 0f
+                        if (open && !showLyrics) showLyrics = true
+                        return available
+                    }
                     if (dismissOffset <= 0f) return Velocity.Zero
                     val shouldClose = dismissOffset > screenHeightPx * 0.22f || available.y > 1600f
                     val target = if (shouldClose) screenHeightPx else 0f

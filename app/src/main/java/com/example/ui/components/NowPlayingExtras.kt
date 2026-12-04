@@ -1,5 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.animate
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -594,11 +609,12 @@ fun FullScreenLyrics(
     onEditLyrics: (() -> Unit)? = null,
 ) {
     val accent = backgroundColor ?: MaterialTheme.colorScheme.primary
+    // Kept fairly dark so white lyrics stay readable even on bright covers
     val topColor = remember(accent) {
-        accent.copy(alpha = 0.56f).compositeOver(Color(0xFF0E0E13))
+        accent.copy(alpha = 0.40f).compositeOver(Color(0xFF0B0B10))
     }
     val midColor = remember(accent) {
-        accent.copy(alpha = 0.28f).compositeOver(Color(0xFF09090D))
+        accent.copy(alpha = 0.18f).compositeOver(Color(0xFF08080C))
     }
     val bottomColor = Color(0xFF060609)
 
@@ -614,25 +630,83 @@ fun FullScreenLyrics(
     var manualScrollActive by remember(song.id) { mutableStateOf(false) }
     var manualScrollSeq by remember(song.id) { mutableIntStateOf(0) }
 
-    // Play/Pause dock expansion: 1f = Full, 0.5f = Compact, 0f = Mini Bar
+    // Pinch-to-zoom lyrics text size (remembered between sessions, like Spotify)
+    val context = LocalContext.current
+    val lyricsPrefs = remember { context.getSharedPreferences("lyrics_display", android.content.Context.MODE_PRIVATE) }
+    var fontScale by remember { mutableFloatStateOf(lyricsPrefs.getFloat("font_scale", 1f).coerceIn(MIN_LYRICS_SCALE, MAX_LYRICS_SCALE)) }
+    var scaleHintSeq by remember { mutableIntStateOf(0) }
+    var showScaleHint by remember { mutableStateOf(false) }
+    LaunchedEffect(scaleHintSeq) {
+        if (scaleHintSeq > 0) {
+            showScaleHint = true
+            delay(900L)
+            showScaleHint = false
+            lyricsPrefs.edit().putFloat("font_scale", fontScale).apply()
+        }
+    }
+
+    // Swipe down on the header (or pull down at the top of the lyrics) to close
+    var closeOffset by remember { mutableFloatStateOf(0f) }
+    val closeThresholdPx = with(density) { 110.dp.toPx() }
+    val latestOnClose by rememberUpdatedState(onClose)
+    fun settleClose(velocityY: Float) {
+        val shouldClose = closeOffset > closeThresholdPx || velocityY > 1500f
+        scope.launch {
+            animate(
+                initialValue = closeOffset,
+                targetValue = if (shouldClose) closeOffset + 600f else 0f,
+                animationSpec = tween(if (shouldClose) 160 else 220),
+            ) { value, _ -> closeOffset = value }
+            if (shouldClose) latestOnClose()
+        }
+    }
+
+    // Play/Pause dock expansion: 1f = Full, 0.5f = Compact, 0f = Mini Bar; dockHidden = fully closed
     val dockExpansion = remember { Animatable(1f) }
+    var dockHidden by rememberSaveable { mutableStateOf(false) }
+    var dockOvershootPx by remember { mutableFloatStateOf(0f) }
     var isResizingDock by remember { mutableStateOf(false) }
     val dragRangePx = with(density) { 130.dp.toPx().coerceAtLeast(1f) }
 
     val scrollConnection = remember(song.id) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Pushing back up while the screen is pulled down moves the screen first
+                if (available.y < 0f && closeOffset > 0f) {
+                    val consumed = maxOf(available.y, -closeOffset)
+                    closeOffset += consumed
+                    return Offset(0f, consumed)
+                }
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
                     manualScrollActive = true
                     manualScrollSeq++
                 }
                 return Offset.Zero
             }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                // Already at the top and still pulling down: drag the lyrics screen down.
+                // Consumed here so the Now Playing card behind does not move.
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    closeOffset += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (closeOffset <= 0f) return Velocity.Zero
+                settleClose(available.y)
+                return available
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
         }
     }
 
     LaunchedEffect(song.id) {
         manualScrollActive = false
+        closeOffset = 0f
         listState.scrollToItem(0)
     }
 
@@ -656,6 +730,7 @@ fun FullScreenLyrics(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .offset { IntOffset(0, closeOffset.roundToInt()) }
             .background(Brush.verticalGradient(listOf(topColor, midColor, bottomColor)))
             .drawBehind {
                 // Soft upper-left atmospheric aura and lower-right warm/cool ambient depth
@@ -694,7 +769,21 @@ fun FullScreenLyrics(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .pointerInput(Unit) {
+                        val tracker = VelocityTracker()
+                        detectVerticalDragGestures(
+                            onDragStart = { tracker.resetTracking() },
+                            onDragEnd = { settleClose(tracker.calculateVelocity().y) },
+                            onDragCancel = { settleClose(0f) },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                closeOffset = (closeOffset + dragAmount).coerceAtLeast(0f)
+                            },
+                        )
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("lyrics_header"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
@@ -797,8 +886,49 @@ fun FullScreenLyrics(
                 }
             }
 
-            // Lyrics canvas (floats directly over backdrop — no per-line cards/boxes)
-            Box(modifier = Modifier.weight(1f)) {
+            // Lyrics canvas (floats directly over backdrop — no per-line cards/boxes).
+            // Two-finger pinch changes the text size; one finger still scrolls.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    val zoom = event.calculateZoom()
+                                    if (zoom != 1f) {
+                                        fontScale = (fontScale * zoom).coerceIn(MIN_LYRICS_SCALE, MAX_LYRICS_SCALE)
+                                        scaleHintSeq++
+                                    }
+                                    // Stop the list from scrolling while pinching
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .testTag("lyrics_pinch_area"),
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScaleHint,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                        .zIndex(2f),
+                ) {
+                    Text(
+                        "Text size ${(fontScale * 100).roundToInt()}%",
+                        color = Color.Black,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.95f))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
                 when {
                     lyricsState.isLoading -> CircularProgressIndicator(
                         color = Color.White,
@@ -840,14 +970,15 @@ fun FullScreenLyrics(
                                 val distance = if (activeIndex >= 0) index - activeIndex else index + 1
                                 val isBlankInstrumental = line.text.isBlank()
 
+                                // Upcoming lines stay clearly readable; sung lines fade a little more
                                 val baseAlpha = when {
                                     isActive -> if (isBlankInstrumental) instrumentalPulse else 1f
-                                    manualScrollActive -> 0.78f
-                                    distance == 1 -> 0.72f
-                                    distance == 2 -> 0.52f
-                                    distance > 2 -> 0.38f
-                                    distance == -1 -> 0.34f
-                                    else -> 0.22f
+                                    manualScrollActive -> 0.86f
+                                    distance == 1 -> 0.80f
+                                    distance == 2 -> 0.68f
+                                    distance > 2 -> 0.58f
+                                    distance == -1 -> 0.55f
+                                    else -> 0.42f
                                 }
                                 val animatedTextColor by animateColorAsState(
                                     targetValue = Color.White.copy(alpha = baseAlpha),
@@ -855,7 +986,7 @@ fun FullScreenLyrics(
                                     label = "fs_lyric_color_$index",
                                 )
                                 val scale by animateFloatAsState(
-                                    targetValue = if (isActive) 1.045f else 0.97f,
+                                    targetValue = if (isActive) 1.03f else 1f,
                                     animationSpec = spring(
                                         dampingRatio = 0.82f,
                                         stiffness = Spring.StiffnessMediumLow,
@@ -885,20 +1016,17 @@ fun FullScreenLyrics(
                                         text = if (isBlankInstrumental) "•  •  •" else line.text,
                                         fontFamily = FontFamily.SansSerif,
                                         color = animatedTextColor,
-                                        fontSize = if (isActive) 32.sp else 27.sp,
-                                        lineHeight = if (isActive) 40.sp else 35.sp,
-                                        letterSpacing = if (isActive) (-0.65).sp else (-0.4).sp,
+                                        fontSize = ((if (isActive) 31f else 28f) * fontScale).sp,
+                                        lineHeight = ((if (isActive) 39f else 36f) * fontScale).sp,
+                                        letterSpacing = (-0.3).sp,
                                         fontWeight = if (isActive) FontWeight.Black else FontWeight.ExtraBold,
                                         style = MaterialTheme.typography.headlineMedium.copy(
-                                            shadow = if (isActive) {
-                                                Shadow(
-                                                    color = accent.copy(alpha = 0.45f),
-                                                    offset = Offset(0f, 4f),
-                                                    blurRadius = 18f,
-                                                )
-                                            } else {
-                                                null
-                                            },
+                                            // Soft dark shadow keeps text sharp on any cover color
+                                            shadow = Shadow(
+                                                color = Color.Black.copy(alpha = if (isActive) 0.5f else 0.35f),
+                                                offset = Offset(0f, 2f),
+                                                blurRadius = if (isActive) 14f else 8f,
+                                            ),
                                         ),
                                     )
                                 }
@@ -959,8 +1087,8 @@ fun FullScreenLyrics(
                                 text = text,
                                 fontFamily = FontFamily.SansSerif,
                                 color = Color.White.copy(alpha = 0.94f),
-                                fontSize = 27.sp,
-                                lineHeight = 36.sp,
+                                fontSize = (27f * fontScale).sp,
+                                lineHeight = (36f * fontScale).sp,
                                 letterSpacing = (-0.4).sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
@@ -1043,6 +1171,51 @@ fun FullScreenLyrics(
 
             val isMiniDock = expansion <= 0.18f
 
+            // When the controls are fully closed only a small handle is left to bring them back
+            androidx.compose.animation.AnimatedVisibility(
+                visible = dockHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            dockHidden = false
+                            scope.launch { dockExpansion.snapTo(0.5f) }
+                        }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures { change, dragAmount ->
+                                if (dragAmount < -6f) {
+                                    change.consume()
+                                    dockHidden = false
+                                    scope.launch { dockExpansion.snapTo(0.5f) }
+                                }
+                            }
+                        }
+                        .semantics { contentDescription = "Show playback controls" }
+                        .testTag("lyrics_controls_show_handle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.4f)),
+                    )
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !dockHidden,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1066,11 +1239,12 @@ fun FullScreenLyrics(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            val nextTarget = when {
-                                dockExpansion.value > 0.75f -> 0.5f
-                                dockExpansion.value > 0.2f -> 0f
-                                else -> 1f
+                            if (dockExpansion.value <= 0.2f) {
+                                // Mini bar -> fully closed
+                                dockHidden = true
+                                return@clickable
                             }
+                            val nextTarget = if (dockExpansion.value > 0.75f) 0.5f else 0f
                             scope.launch {
                                 dockExpansion.animateTo(
                                     targetValue = nextTarget,
@@ -1083,8 +1257,13 @@ fun FullScreenLyrics(
                         }
                         .pointerInput(dragRangePx) {
                             detectVerticalDragGestures(
-                                onDragStart = { isResizingDock = true },
+                                onDragStart = {
+                                    isResizingDock = true
+                                    dockOvershootPx = 0f
+                                },
                                 onVerticalDrag = { _, dragAmount ->
+                                    // Keep dragging down past the mini bar to close the controls completely
+                                    if (dockExpansion.value <= 0.001f && dragAmount > 0f) dockOvershootPx += dragAmount
                                     scope.launch {
                                         val next = (dockExpansion.value - (dragAmount / dragRangePx)).coerceIn(0f, 1f)
                                         dockExpansion.snapTo(next)
@@ -1092,6 +1271,11 @@ fun FullScreenLyrics(
                                 },
                                 onDragEnd = {
                                     isResizingDock = false
+                                    if (dockOvershootPx > dragRangePx * 0.35f) {
+                                        dockHidden = true
+                                        dockOvershootPx = 0f
+                                        return@detectVerticalDragGestures
+                                    }
                                     val v = dockExpansion.value
                                     val snapped = when {
                                         v < 0.25f -> 0f
@@ -1331,9 +1515,13 @@ fun FullScreenLyrics(
                     }
                 }
             }
+            }
         }
     }
 }
+
+private const val MIN_LYRICS_SCALE = 0.7f
+private const val MAX_LYRICS_SCALE = 1.7f
 
 @Composable
 private fun LyricsSeekBar(
