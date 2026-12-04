@@ -45,6 +45,8 @@ import kotlinx.coroutines.withContext
 data class LibraryScanResult(
     val songs: List<Song>,
     val isUsingSampleTracks: Boolean,
+    /** Songs whose files have been opened to read disc tags (including earlier scans). */
+    val probedIds: Set<String> = emptySet(),
 )
 
 class MusicRepository(
@@ -85,16 +87,30 @@ class MusicRepository(
         }
     }
 
-    suspend fun scanLibrary(): LibraryScanResult = withContext(Dispatchers.IO) {
+    /**
+     * [previousSongs]/[previouslyProbed] come from the last scan: files already opened for disc
+     * tags are not opened again (that was the slow part of every scan).
+     */
+    suspend fun scanLibrary(
+        previousSongs: List<Song> = emptyList(),
+        previouslyProbed: Set<String> = emptySet(),
+    ): LibraryScanResult = withContext(Dispatchers.IO) {
         val deviceSongs = queryDeviceSongs()
         if (deviceSongs.isNotEmpty()) {
-            LibraryScanResult(songs = enrichMissingDiscTags(deviceSongs), isUsingSampleTracks = false)
+            val probed = previouslyProbed.toMutableSet()
+            val enriched = enrichMissingDiscTags(deviceSongs, previousSongs.associateBy { it.id }, probed)
+            probed.retainAll(deviceSongs.mapTo(HashSet()) { it.id })
+            LibraryScanResult(songs = enriched, isUsingSampleTracks = false, probedIds = probed)
         } else {
             LibraryScanResult(songs = bundledSampleSongs(), isUsingSampleTracks = true)
         }
     }
 
-    private fun enrichMissingDiscTags(songs: List<Song>): List<Song> {
+    private fun enrichMissingDiscTags(
+        songs: List<Song>,
+        previousById: Map<String, Song> = emptyMap(),
+        probedIds: MutableSet<String> = mutableSetOf(),
+    ): List<Song> {
         if (songs.size < 2) return songs
         val albumIndices = songs.indices.groupBy { index ->
             songs[index].album.trim().ifEmpty { "Unknown Album" }.lowercase()
@@ -125,6 +141,18 @@ class MusicRepository(
         val updated = songs.toMutableList()
         for (idx in indicesToProbe) {
             val song = updated[idx]
+            // Already read on an earlier scan and the file is unchanged: reuse that result
+            val previous = previousById[song.id]
+            if (song.id in probedIds && previous != null &&
+                previous.dateAddedSec == song.dateAddedSec && previous.durationMs == song.durationMs
+            ) {
+                updated[idx] = song.copy(
+                    discNumber = previous.discNumber ?: song.discNumber,
+                    trackNumber = song.trackNumber ?: previous.trackNumber,
+                )
+                continue
+            }
+            probedIds += song.id
             val directTag = AudioTagReader.readFromUri(context, song.uri, song.filePath)
             val retrievedDisc = directTag?.discNumber
                 ?: readDiscTagFromMedia3Retriever(song)
