@@ -15,6 +15,12 @@
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
         <package android:name="com.google.android.projection.gearhead" />
+        <!-- Sharing lyrics cards -->
+        <package android:name="com.instagram.android" />
+        <package android:name="com.whatsapp" />
+        <intent>
+            <action android:name="com.instagram.share.ADD_TO_STORY" />
+        </intent>
     </queries>
 
     <application
@@ -51,6 +57,17 @@
         </service>
 
         <!-- Lets the widget (and headset buttons) control playback, even when the app is closed -->
+        <!-- Shares lyrics card images with other apps -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

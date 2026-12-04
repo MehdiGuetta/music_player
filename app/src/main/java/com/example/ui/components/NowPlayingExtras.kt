@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import android.widget.Toast
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.IntOffset
@@ -591,6 +598,7 @@ fun SongDetailsDialog(
  * distance-graduated focus, supports tap-to-seek and manual scroll with instant re-sync,
  * and includes an interactive resizer to collapse or expand the Play/Pause playback dock.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FullScreenLyrics(
     song: Song,
@@ -665,6 +673,29 @@ fun FullScreenLyrics(
     val dockExpansion = remember { Animatable(1f) }
     var dockHidden by rememberSaveable { mutableStateOf(false) }
     var dockOvershootPx by remember { mutableFloatStateOf(0f) }
+
+    // Long-press a line to pick up to 6 lines and share them as a card (like Spotify)
+    var selectionMode by remember(song.id) { mutableStateOf(false) }
+    val selectedLines = remember(song.id) { mutableStateListOf<Int>() }
+    var shareLines by remember { mutableStateOf<List<String>?>(null) }
+    fun toggleLine(index: Int) {
+        when {
+            index in selectedLines -> {
+                selectedLines.remove(index)
+                if (selectedLines.isEmpty()) selectionMode = false
+            }
+            selectedLines.size < MAX_SHARED_LYRIC_LINES -> selectedLines.add(index)
+            else -> Toast.makeText(context, "Up to $MAX_SHARED_LYRIC_LINES lines", Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun startSelection(index: Int) {
+        selectionMode = true
+        if (index !in selectedLines) toggleLine(index)
+    }
+    fun exitSelection() {
+        selectionMode = false
+        selectedLines.clear()
+    }
     var isResizingDock by remember { mutableStateOf(false) }
     val dragRangePx = with(density) { 130.dp.toPx().coerceAtLeast(1f) }
 
@@ -717,15 +748,17 @@ fun FullScreenLyrics(
         }
     }
 
-    LaunchedEffect(activeIndex, manualScrollActive, song.id) {
-        if (!manualScrollActive && activeIndex >= 0 && lines.isNotEmpty()) {
+    LaunchedEffect(activeIndex, manualScrollActive, selectionMode, song.id) {
+        if (!manualScrollActive && !selectionMode && activeIndex >= 0 && lines.isNotEmpty()) {
             val viewport = listState.layoutInfo.viewportSize.height
             val anchorOffset = if (viewport > 0) -(viewport / 3) else -220
             listState.animateScrollToItem(activeIndex, anchorOffset)
         }
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler {
+        if (selectionMode) exitSelection() else onClose()
+    }
 
     Box(
         modifier = Modifier
@@ -911,6 +944,56 @@ fun FullScreenLyrics(
                     .testTag("lyrics_pinch_area"),
             ) {
                 androidx.compose.animation.AnimatedVisibility(
+                    visible = selectionMode,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .zIndex(3f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(Color(0xFF1C1C21).copy(alpha = 0.96f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                            .testTag("lyrics_selection_bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { exitSelection() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = Color.White)
+                        }
+                        Text(
+                            "${selectedLines.size} of $MAX_SHARED_LYRIC_LINES lines",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                val texts = selectedLines.sorted().mapNotNull { i ->
+                                    if (lines.isNotEmpty()) lines.getOrNull(i)?.text else lyricsState.plainLines.getOrNull(i)
+                                }.filter { it.isNotBlank() }
+                                if (texts.isNotEmpty()) shareLines = texts
+                            },
+                            enabled = selectedLines.isNotEmpty(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.testTag("lyrics_share_button"),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showScaleHint,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -971,7 +1054,9 @@ fun FullScreenLyrics(
                                 val isBlankInstrumental = line.text.isBlank()
 
                                 // Upcoming lines stay clearly readable; sung lines fade a little more
+                                val isSelected = index in selectedLines
                                 val baseAlpha = when {
+                                    selectionMode -> if (isSelected) 1f else 0.45f
                                     isActive -> if (isBlankInstrumental) instrumentalPulse else 1f
                                     manualScrollActive -> 0.86f
                                     distance == 1 -> 0.80f
@@ -1002,14 +1087,24 @@ fun FullScreenLyrics(
                                             scaleX = scale
                                             scaleY = scale
                                         }
-                                        .clickable(
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (selectionMode && isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                        )
+                                        .combinedClickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
-                                        ) {
-                                            manualScrollActive = false
-                                            onSeekTo(line.timestampMs)
-                                        }
-                                        .padding(vertical = 2.dp)
+                                            onLongClick = { if (!isBlankInstrumental) startSelection(index) },
+                                            onClick = {
+                                                if (selectionMode) {
+                                                    if (!isBlankInstrumental) toggleLine(index)
+                                                } else {
+                                                    manualScrollActive = false
+                                                    onSeekTo(line.timestampMs)
+                                                }
+                                            },
+                                        )
+                                        .padding(horizontal = if (selectionMode) 8.dp else 0.dp, vertical = 2.dp)
                                         .testTag(if (isActive) "full_screen_lyric_active" else "full_screen_lyric_$index"),
                                 ) {
                                     Text(
@@ -1082,11 +1177,25 @@ fun FullScreenLyrics(
                             .padding(horizontal = 24.dp, vertical = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        lyricsState.plainLines.forEach { text ->
+                        lyricsState.plainLines.forEachIndexed { index, text ->
+                            val isSelected = index in selectedLines
                             Text(
                                 text = text,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selectionMode && isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                    )
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onLongClick = { if (text.isNotBlank()) startSelection(index) },
+                                        onClick = { if (selectionMode && text.isNotBlank()) toggleLine(index) },
+                                    )
+                                    .padding(horizontal = if (selectionMode) 8.dp else 0.dp),
                                 fontFamily = FontFamily.SansSerif,
-                                color = Color.White.copy(alpha = 0.94f),
+                                color = Color.White.copy(alpha = if (selectionMode && !isSelected) 0.45f else 0.94f),
                                 fontSize = (27f * fontScale).sp,
                                 lineHeight = (36f * fontScale).sp,
                                 letterSpacing = (-0.4).sp,
@@ -1517,6 +1626,18 @@ fun FullScreenLyrics(
             }
             }
         }
+    }
+
+    shareLines?.let { chosen ->
+        LyricsShareSheet(
+            song = song,
+            lines = chosen,
+            coverColor = backgroundColor,
+            onDismiss = {
+                shareLines = null
+                exitSelection()
+            },
+        )
     }
 }
 
