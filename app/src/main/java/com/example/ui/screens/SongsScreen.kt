@@ -163,8 +163,13 @@ fun SongsScreen(
             onPendingFolderConsumed()
         }
     }
-    val folderGroups = remember(songs) { groupSongsByFolder(songs) }
-    val genreGroups = remember(songs) { songs.groupBy { it.genre ?: "Unknown genre" }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value } }
+    // Only built when the Folders / Genres chip is open (they walk the whole library)
+    val folderGroups = remember(songs, selectedFilter) {
+        if (selectedFilter == HomeFilter.FOLDERS) groupSongsByFolder(songs) else emptyMap()
+    }
+    val genreGroups = remember(songs, selectedFilter) {
+        if (selectedFilter == HomeFilter.GENRES) songs.groupBy { it.genre ?: "Unknown genre" }.entries.sortedBy { it.key.lowercase() }.associate { it.key to it.value } else emptyMap()
+    }
     val visibleSongs: List<Song> = remember(songs, selectedFilter, selectedGroup, mostPlayed, favoriteIds, folderGroups, genreGroups) {
         when (selectedFilter) {
             HomeFilter.ALL -> songs

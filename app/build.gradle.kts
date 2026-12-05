@@ -52,6 +52,11 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // Speed: a "debuggable" app runs Jetpack Compose much slower (Android turns off most code
+      // optimizations for it), which shows as lag when scrolling and animating. The app is not
+      // attached to a debugger here, so the debug build is made non-debuggable.
+      // To debug with breakpoints again, delete this line.
+      isDebuggable = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")

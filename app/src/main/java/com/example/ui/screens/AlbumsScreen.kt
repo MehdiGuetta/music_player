@@ -72,11 +72,13 @@ fun AlbumsScreen(
 ) {
     var sort by rememberSaveable { mutableStateOf(AlbumSort.NAME) }
     var gridView by rememberSaveable { mutableStateOf(true) }
-    val sorted = remember(albums, sort) {
+    // Years computed once per library change (each lookup walks the album's songs)
+    val years = remember(albums) { albums.associate { it.key to it.year } }
+    val sorted = remember(albums, sort, years) {
         when (sort) {
             AlbumSort.NAME -> albums.sortedBy { it.name.lowercase() }
-            AlbumSort.ARTIST -> albums.sortedWith(compareBy({ it.artist.lowercase() }, { it.year ?: 0 }, { it.name.lowercase() }))
-            AlbumSort.YEAR -> albums.sortedWith(compareByDescending<AlbumGroup> { it.year ?: 0 }.thenBy { it.name.lowercase() })
+            AlbumSort.ARTIST -> albums.sortedWith(compareBy({ it.artist.lowercase() }, { years[it.key] ?: 0 }, { it.name.lowercase() }))
+            AlbumSort.YEAR -> albums.sortedWith(compareByDescending<AlbumGroup> { years[it.key] ?: 0 }.thenBy { it.name.lowercase() })
             AlbumSort.RECENT -> albums.sortedByDescending { it.latestDateAddedSec }
             AlbumSort.SIZE -> albums.sortedByDescending { it.songs.size }
         }
@@ -166,7 +168,7 @@ fun AlbumsScreen(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
                 items(sorted, key = { it.key }) { album ->
-                    AlbumGridItem(album = album, onClick = onOpenAlbum, onPlay = onPlayAlbum)
+                    AlbumGridItem(album = album, year = years[album.key], onClick = onOpenAlbum, onPlay = onPlayAlbum)
                 }
             }
             else -> LazyColumn(
@@ -177,19 +179,20 @@ fun AlbumsScreen(
                 ),
             ) {
                 items(sorted, key = { it.key }) { album ->
-                    AlbumListItem(album = album, onClick = onOpenAlbum, onPlay = onPlayAlbum)
+                    AlbumListItem(album = album, year = years[album.key], onClick = onOpenAlbum, onPlay = onPlayAlbum)
                 }
             }
         }
     }
 }
 
-private fun albumSubtitle(album: AlbumGroup): String =
-    listOfNotNull(album.artist, album.year?.toString()).joinToString(" · ")
+private fun albumSubtitle(album: AlbumGroup, year: Int?): String =
+    listOfNotNull(album.artist, year?.toString()).joinToString(" · ")
 
 @Composable
 private fun AlbumGridItem(
     album: AlbumGroup,
+    year: Int?,
     onClick: (AlbumGroup) -> Unit,
     onPlay: ((AlbumGroup) -> Unit)?,
 ) {
@@ -255,7 +258,7 @@ private fun AlbumGridItem(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = albumSubtitle(album),
+            text = albumSubtitle(album, year),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -267,6 +270,7 @@ private fun AlbumGridItem(
 @Composable
 private fun AlbumListItem(
     album: AlbumGroup,
+    year: Int?,
     onClick: (AlbumGroup) -> Unit,
     onPlay: ((AlbumGroup) -> Unit)?,
 ) {
@@ -295,7 +299,7 @@ private fun AlbumListItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                albumSubtitle(album),
+                albumSubtitle(album, year),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

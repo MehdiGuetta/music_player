@@ -70,6 +70,10 @@ class PlaybackController(
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    private val _sleepTimerRemaining = MutableStateFlow<Long?>(null)
+    /** Live countdown, updated every second; kept out of [uiState] so the app does not redraw each tick. */
+    val sleepTimerRemaining: StateFlow<Long?> = _sleepTimerRemaining.asStateFlow()
+
     private val _positionState = MutableStateFlow(PlaybackPositionState())
     val positionState: StateFlow<PlaybackPositionState> = _positionState.asStateFlow()
 
@@ -85,13 +89,26 @@ class PlaybackController(
     private var isNowPlayingVisible = false
 
     private val playerListener = object : Player.Listener {
+        // One sync per batch of player events (it used to run 2-3 times per change), and none for
+        // events the UI does not show, such as volume changes (fade sets the volume 10x a second).
         override fun onEvents(player: Player, events: Player.Events) {
-            syncFromPlayer(player)
+            val queueChanged = events.containsAny(
+                Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                Player.EVENT_REPEAT_MODE_CHANGED,
+            )
+            val relevant = queueChanged || events.containsAny(
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_PLAYBACK_STATE_CHANGED,
+                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_MEDIA_METADATA_CHANGED,
+            )
+            if (relevant) syncFromPlayer(player, rebuildQueue = queueChanged)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val controller = mediaController ?: return
-            syncFromPlayer(controller)
             if (isPlaying) {
                 updatePositionTicker()
             } else {
@@ -101,23 +118,10 @@ class PlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            syncFromPlayer(mediaController ?: return)
             persistSnapshotNow()
         }
 
-        override fun onRepeatModeChanged(repeatMode: Int) {
-            mediaController?.let(::syncFromPlayer)
-                ?: _uiState.update { it.copy(repeatMode = repeatMode.toOption()) }
-        }
-
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            mediaController?.let(::syncFromPlayer)
-                ?: _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
-        }
-
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            _uiState.update { it.copy(playbackSpeed = playbackParameters.speed.coerceIn(0.5f, 2.0f)) }
-        }
+        // Repeat, shuffle and speed changes are handled by onEvents above
     }
 
     fun connect() {
@@ -381,6 +385,7 @@ class PlaybackController(
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
         if (minutes == null || minutes <= 0) {
+            _sleepTimerRemaining.value = null
             _uiState.update {
                 it.copy(
                     sleepTimerRemainingMs = null,
@@ -391,6 +396,7 @@ class PlaybackController(
         }
 
         val totalMs = minutes * 60_000L
+        _sleepTimerRemaining.value = totalMs
         _uiState.update {
             it.copy(
                 sleepTimerRemainingMs = totalMs,
@@ -403,10 +409,11 @@ class PlaybackController(
             while (isActive && remaining > 0L) {
                 delay(1_000L)
                 remaining = (remaining - 1_000L).coerceAtLeast(0L)
-                _uiState.update { it.copy(sleepTimerRemainingMs = remaining) }
+                _sleepTimerRemaining.value = remaining
             }
             if (isActive) {
                 mediaController?.pause()
+                _sleepTimerRemaining.value = null
                 _uiState.update {
                     it.copy(
                         sleepTimerRemainingMs = null,
@@ -485,15 +492,25 @@ class PlaybackController(
         }
     }
 
-    private fun syncFromPlayer(player: Player) {
+    private fun syncFromPlayer(player: Player, rebuildQueue: Boolean = true) {
         val currentId = player.currentMediaItem?.mediaId
         val resolvedCurrentSong = currentId?.let { librarySongsById[it] }
-        val resolvedQueueItems = (0 until player.mediaItemCount).mapNotNull { idx ->
-            val mediaItem = player.getMediaItemAt(idx)
-            val song = librarySongsById[mediaItem.mediaId] ?: return@mapNotNull null
-            QueueSongItem(uid = mediaItem.queueUid(idx), song = song)
+        // Walking the whole queue (can be the entire library) is only needed when it changed
+        val previous = _uiState.value
+        val resolvedQueueItems = if (!rebuildQueue && previous.queueItems.size == player.mediaItemCount) {
+            previous.queueItems
+        } else {
+            (0 until player.mediaItemCount).mapNotNull { idx ->
+                val mediaItem = player.getMediaItemAt(idx)
+                val song = librarySongsById[mediaItem.mediaId] ?: return@mapNotNull null
+                QueueSongItem(uid = mediaItem.queueUid(idx), song = song)
+            }
         }
-        val resolvedQueue = resolvedQueueItems.map { it.song }
+        val resolvedQueue = if (resolvedQueueItems === previous.queueItems) {
+            previous.queue
+        } else {
+            resolvedQueueItems.map { it.song }
+        }
         val repeatOption = player.repeatMode.toOption()
         val nextIndex = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }
             ?: if (repeatOption == RepeatModeOption.ALL && player.mediaItemCount > 1 && !player.currentTimeline.isEmpty) {

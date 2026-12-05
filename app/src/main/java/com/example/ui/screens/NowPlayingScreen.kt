@@ -187,6 +187,7 @@ fun NowPlayingScreen(
     onSaveLyrics: ((songId: String, text: String) -> Unit)? = null,
     onLoadLyricsText: ((songId: String, onLoaded: (String) -> Unit) -> Unit)? = null,
     onDeleteSong: ((Song) -> Unit)? = null,
+    sleepTimerRemainingFlow: StateFlow<Long?>? = null,
     openLyricsRequestCount: Int = 0,
 ) {
     val song = playbackState.currentSong ?: return
@@ -695,9 +696,10 @@ fun NowPlayingScreen(
     }
 
     if (showSleepTimerSheet) {
-        SleepTimerBottomSheet(
+        LiveSleepTimerSheet(
             selectedMinutes = playbackState.sleepTimerSelectedMinutes,
-            remainingMs = playbackState.sleepTimerRemainingMs,
+            fallbackRemainingMs = playbackState.sleepTimerRemainingMs,
+            remainingFlow = sleepTimerRemainingFlow,
             onDismiss = { showSleepTimerSheet = false },
             onSelectMinutes = { minutes ->
                 onSelectSleepTimer(minutes)
@@ -770,6 +772,24 @@ fun NowPlayingScreen(
             onRemoveItem = onRemoveQueueItem,
         )
     }
+}
+
+/** Reads the per-second countdown only here, so ticking does not redraw the player. */
+@Composable
+private fun LiveSleepTimerSheet(
+    selectedMinutes: Int?,
+    fallbackRemainingMs: Long?,
+    remainingFlow: StateFlow<Long?>?,
+    onDismiss: () -> Unit,
+    onSelectMinutes: (Int?) -> Unit,
+) {
+    val live = remainingFlow?.collectAsStateWithLifecycle()
+    SleepTimerBottomSheet(
+        selectedMinutes = selectedMinutes,
+        remainingMs = if (live != null) live.value else fallbackRemainingMs,
+        onDismiss = onDismiss,
+        onSelectMinutes = onSelectMinutes,
+    )
 }
 
 @Composable

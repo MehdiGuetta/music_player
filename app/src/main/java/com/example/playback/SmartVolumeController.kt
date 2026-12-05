@@ -110,8 +110,14 @@ class SmartVolumeController(
         }
     }
 
+    private var lastVolume = -1f
+
     private fun apply() {
-        player.volume = (currentGain * fadeFactor()).coerceIn(0f, 1f)
+        val target = (currentGain * fadeFactor()).coerceIn(0f, 1f)
+        // Setting the same volume still notifies every listener; skip tiny or no changes
+        if (kotlin.math.abs(target - lastVolume) < 0.005f) return
+        lastVolume = target
+        player.volume = target
     }
 
     private fun fadeFactor(): Float {

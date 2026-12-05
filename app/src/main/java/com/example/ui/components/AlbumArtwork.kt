@@ -50,7 +50,11 @@ fun AlbumArtwork(
     val onlineUrl = onlineArtworkUrl(LocalOnlineArtwork.current, song)
     val requestOnlineArtwork = LocalRequestOnlineArtwork.current
     // Falls back to a cover found online when the file has no embedded artwork.
-    var embeddedFailed by remember(embeddedModel) { mutableStateOf(embeddedModel == null) }
+    // Covers already known to be missing are not asked for again (each failed lookup made Android
+    // search the file for a picture, which kept the image loader busy while scrolling)
+    var embeddedFailed by remember(embeddedModel) {
+        mutableStateOf(embeddedModel == null || embeddedModel in MissingArtworkCache)
+    }
     val modelData: Any? = if (embeddedFailed && onlineUrl != null) onlineUrl else embeddedModel
     LaunchedEffect(embeddedFailed, onlineUrl, song?.id) {
         if (embeddedFailed && onlineUrl == null && song != null) {
@@ -76,6 +80,7 @@ fun AlbumArtwork(
             val painterState = painter.state
             LaunchedEffect(painterState, modelData) {
                 if (painterState is AsyncImagePainter.State.Error && modelData == embeddedModel) {
+                    embeddedModel?.let { MissingArtworkCache.add(it) }
                     embeddedFailed = true
                 }
             }
@@ -93,6 +98,9 @@ fun AlbumArtwork(
         }
     }
 }
+
+/** Artwork sources that failed to load this session (album has no cover). */
+private val MissingArtworkCache: MutableSet<Any> = java.util.Collections.synchronizedSet(HashSet())
 
 @Composable
 private fun FallbackArtworkBox(iconSize: Dp) {
