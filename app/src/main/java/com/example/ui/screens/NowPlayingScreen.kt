@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import com.example.ui.Motion
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -275,10 +277,15 @@ fun NowPlayingScreen(
                     if (dismissOffset <= 0f) return Velocity.Zero
                     val shouldClose = dismissOffset > screenHeightPx * 0.22f || available.y > 1600f
                     val target = if (shouldClose) screenHeightPx else 0f
+                    // Continue with the finger's speed, then settle without bouncing
                     animate(
                         initialValue = dismissOffset,
                         targetValue = target,
-                        animationSpec = tween(durationMillis = if (shouldClose) 180 else 240),
+                        initialVelocity = available.y,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = if (shouldClose) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
+                        ),
                     ) { value, _ -> dismissOffset = value }
                     if (shouldClose) {
                         latestOnCollapse()
@@ -610,8 +617,8 @@ fun NowPlayingScreen(
             // Grand Spotify-style Full-screen lyrics slide up over the player
             AnimatedVisibility(
                 visible = showLyrics,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = Motion.sheetEnter,
+                exit = Motion.sheetExit,
             ) {
                 FullScreenLyrics(
                     song = song,
