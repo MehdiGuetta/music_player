@@ -20,3 +20,16 @@ fun formatSleepTimerRemaining(remainingMs: Long): String {
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", minutes, seconds)
 }
+
+/** Long durations in words: "1 h 12 min", "45 min", "under 1 min". */
+fun formatLongDuration(durationMs: Long): String {
+    val totalMinutes = durationMs / 60_000L
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> "$hours h $minutes min"
+        hours > 0 -> "$hours h"
+        totalMinutes > 0 -> "$totalMinutes min"
+        else -> "under 1 min"
+    }
+}

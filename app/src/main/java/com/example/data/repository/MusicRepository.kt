@@ -242,6 +242,7 @@ class MusicRepository(
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.TRACK)
+            add(MediaStore.Audio.Media.YEAR)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.DISC_NUMBER)
                 add(MediaStore.Audio.Media.GENRE)
@@ -272,6 +273,7 @@ class MusicRepository(
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
                 val discCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
                 } else {
@@ -344,6 +346,11 @@ class MusicRepository(
                         null
                     }
 
+                    val year = if (yearCol >= 0 && !cursor.isNull(yearCol)) {
+                        cursor.getInt(yearCol).takeIf { it in 1000..2999 }
+                    } else {
+                        null
+                    }
                     val contentUri = ContentUris.withAppendedId(collection, mediaId)
                     val artworkUri = if (albumId > 0) {
                         ContentUris.withAppendedId(albumArtBaseUri, albumId)
@@ -369,6 +376,7 @@ class MusicRepository(
                             discNumber = discNumber,
                             genre = genre,
                             albumArtist = albumArtist,
+                            year = year,
                         )
                     )
                 }

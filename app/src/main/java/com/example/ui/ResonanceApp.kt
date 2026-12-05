@@ -655,6 +655,7 @@ internal fun ResonanceAppContent(
                                     albums = albums,
                                     bottomContentPadding = contentBottomPadding,
                                     onOpenAlbum = onOpenAlbum,
+                                    onPlayAlbum = { album -> viewModel.playQueue(album.songs, shuffle = false) },
                                 )
                             }
 
@@ -689,6 +690,16 @@ internal fun ResonanceAppContent(
                                         onPlayNext = viewModel::playNext,
                                         onAddToQueue = viewModel::addToQueue,
                                         onAddToPlaylist = onAddToPlaylistRequest,
+                                        moreByArtist = albums.filter {
+                                            it.key != album.key && it.artist.equals(album.artist, ignoreCase = true)
+                                        },
+                                        onOpenAlbum = onOpenAlbum,
+                                        onOpenArtist = artists.firstOrNull { artist ->
+                                            artist.name.equals(album.artist, ignoreCase = true)
+                                        }?.let { artist -> { onOpenArtist(artist) } },
+                                        onQueueAll = { album.songs.forEach(viewModel::addToQueue) },
+                                        // Insert in reverse so the album keeps its order after the current song
+                                        onPlayAllNext = { album.songs.asReversed().forEach(viewModel::playNext) },
                                     )
                                 }
                             }

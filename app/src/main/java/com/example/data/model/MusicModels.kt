@@ -23,6 +23,7 @@ data class Song(
     val discNumber: Int? = null,
     val genre: String? = null,
     val albumArtist: String? = null,
+    val year: Int? = null,
 )
 
 enum class SortOption(val label: String) {
@@ -492,3 +493,20 @@ fun songFolderKey(song: Song): String =
     song.relativePath?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
         ?: song.filePath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
         ?: "Other"
+
+/** Release year of an album: the most common year among its songs. */
+val AlbumGroup.year: Int?
+    get() = songs.mapNotNull { it.year }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
+/** Total length of an album in milliseconds. */
+val AlbumGroup.totalDurationMs: Long
+    get() = songs.sumOf { it.durationMs }
+
+/** Newest "date added" among the album's songs (for "Recently added" sorting). */
+val AlbumGroup.latestDateAddedSec: Long
+    get() = songs.maxOfOrNull { it.dateAddedSec } ?: 0L
+
+/** Genres found in the album, most common first. */
+val AlbumGroup.genres: List<String>
+    get() = songs.mapNotNull { it.genre }.groupingBy { it }.eachCount().entries
+        .sortedByDescending { it.value }.map { it.key }
