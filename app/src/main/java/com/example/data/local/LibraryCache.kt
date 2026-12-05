@@ -28,6 +28,7 @@ private data class CachedSong(
     val discNumber: Int? = null,
     val genre: String? = null,
     val albumArtist: String? = null,
+    val year: Int? = null,
 )
 
 @Serializable
@@ -39,7 +40,7 @@ private data class CachedLibrary(
     val probedIds: List<String> = emptyList(),
 )
 
-private const val CACHE_VERSION = 1
+private const val CACHE_VERSION = 2
 
 /** What the app remembers about the library between launches. */
 data class LibrarySnapshot(
@@ -113,6 +114,7 @@ class LibraryCache(private val context: Context) {
         discNumber = discNumber,
         genre = genre,
         albumArtist = albumArtist,
+        year = year,
     )
 
     private fun Song.toCached() = CachedSong(
@@ -131,5 +133,6 @@ class LibraryCache(private val context: Context) {
         discNumber = discNumber,
         genre = genre,
         albumArtist = albumArtist,
+        year = year,
     )
 }

@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import com.example.ui.components.formatLongDuration
+import com.example.ui.components.formatDuration
+import com.example.ui.components.indexLetterOf
+import com.example.ui.components.AlphabetScroller
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Folder
@@ -212,9 +219,11 @@ fun SongsScreen(
                     modifier = Modifier.testTag("songs_title"),
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val libraryDurationMs = remember(songs) { songs.sumOf { it.durationMs } }
                 val subtitleText = buildString {
-                    append("$totalLibraryCount track")
+                    append("$totalLibraryCount song")
                     if (totalLibraryCount != 1) append("s")
+                    if (libraryDurationMs > 0L) append(" · ${formatLongDuration(libraryDurationMs)}")
                     if (isUsingSampleTracks) append(" · Sample")
                 }
                 Text(
@@ -671,8 +680,23 @@ fun SongsScreen(
                         (recentlyPlayed.isNotEmpty() || mostPlayed.isNotEmpty())
                     val currentSongIdState = rememberUpdatedState(currentSongId)
                     val isPlayingState = rememberUpdatedState(isPlaying)
+                    val songListState = rememberLazyListState()
+                    val listScope = rememberCoroutineScope()
 
+                    // A–Z jump strip for long lists sorted by title or artist
+                    val byArtist = sortPreferences.sortOption == SortOption.ARTIST
+                    val showAlphabet = !showingGroupList && visibleSongs.size > 30 &&
+                        sortPreferences.sortOption != SortOption.DATE_ADDED &&
+                        selectedFilter == HomeFilter.ALL
+                    val alphabet = remember(visibleSongs, byArtist, showAlphabet) {
+                        if (!showAlphabet) emptyList() else visibleSongs
+                            .map { indexLetterOf(if (byArtist) it.artist else it.title) }
+                            .distinct()
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
+                        state = songListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             bottom = bottomContentPadding.calculateBottomPadding() + 16.dp,
@@ -763,8 +787,34 @@ fun SongsScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onAddToPlaylist = onAddToPlaylist,
+                                trailingText = formatDuration(song.durationMs),
+                                modifier = Modifier.padding(end = if (showAlphabet) 18.dp else 0.dp),
                             )
                         }
+                    }
+
+                    if (showAlphabet) {
+                        AlphabetScroller(
+                            letters = alphabet,
+                            onLetterSelected = { letter ->
+                                val target = visibleSongs.indexOfFirst {
+                                    indexLetterOf(if (byArtist) it.artist else it.title) == letter
+                                }
+                                if (target >= 0) {
+                                    // Items above the songs (cards, headers) shift the index
+                                    val visible = songListState.layoutInfo.visibleItemsInfo
+                                    val songIndexById = visibleSongs.withIndex().associate { it.value.id to it.index }
+                                    val prefix = visible.firstNotNullOfOrNull { info ->
+                                        (info.key as? String)?.let { songIndexById[it] }?.let { info.index - it }
+                                    } ?: 0
+                                    listScope.launch { songListState.scrollToItem(target + prefix) }
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 2.dp, bottom = bottomContentPadding.calculateBottomPadding() / 2),
+                        )
+                    }
                     }
                 }
             }

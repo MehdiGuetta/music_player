@@ -54,6 +54,8 @@ fun SongRowItem(
     showArtist: Boolean = true,
     badgeText: String? = null,
     onRemoveFromPlaylist: ((String) -> Unit)? = null,
+    /** Shown at the end of the row, e.g. the song length. */
+    trailingText: String? = null,
 ) {
     var showFallbackSheet by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -92,28 +94,49 @@ fun SongRowItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showTrackNumber) {
-                    Text(
-                        text = song.trackNumber?.takeIf { it > 0 }?.toString() ?: "–",
-                        style = TimecodeTextStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .width(28.dp)
-                            .testTag("song_track_number_${song.id}"),
-                    )
+                    Box(
+                        modifier = Modifier.width(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isActive) {
+                            PlayingBars(isPlaying = isPlaying, size = 14.dp)
+                        } else {
+                            Text(
+                                text = song.trackNumber?.takeIf { it > 0 }?.toString() ?: "–",
+                                style = TimecodeTextStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("song_track_number_${song.id}"),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                 }
 
                 if (showArtwork) {
-                    AlbumArtwork(
-                        song = song,
-                        modifier = Modifier.size(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        iconSize = 20.dp,
-                        artworkSize = 48.dp,
-                        crossfade = false,
-                    )
+                    Box(modifier = Modifier.size(48.dp)) {
+                        AlbumArtwork(
+                            song = song,
+                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            iconSize = 20.dp,
+                            artworkSize = 48.dp,
+                            crossfade = false,
+                        )
+                        if (isActive) {
+                            // Now-playing bars over a dark scrim on the cover
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlayingBars(isPlaying = isPlaying, size = 18.dp)
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.width(14.dp))
                 }
 
@@ -143,6 +166,16 @@ fun SongRowItem(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+
+                if (!trailingText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = trailingText,
+                        style = TimecodeTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
 
                 if (!badgeText.isNullOrBlank()) {
