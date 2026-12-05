@@ -72,7 +72,8 @@ fun AlbumArtwork(
                     .data(modelData)
                     .size(targetSizePx, targetSizePx)
                     .precision(Precision.INEXACT)
-                    .crossfade(crossfade)
+                    // Covers fade in softly instead of popping (Coil skips this for cached images)
+                    .crossfade(if (crossfade) 250 else 140)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .build()
             }

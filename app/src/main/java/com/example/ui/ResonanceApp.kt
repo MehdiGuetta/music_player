@@ -530,6 +530,10 @@ internal fun ResonanceAppContent(
                                 navController = navController,
                                 startDestination = HomeRoute,
                                 modifier = Modifier.fillMaxSize(),
+                                enterTransition = navEnter,
+                                exitTransition = navExit,
+                                popEnterTransition = navPopEnter,
+                                popExitTransition = navPopExit,
                             ) {
                             composable<HomeRoute> {
                                 HomeScreen(
@@ -865,8 +869,8 @@ internal fun ResonanceAppContent(
                             ) {
                                 AnimatedVisibility(
                                     visible = playbackState.currentSong != null,
-                                    enter = slideInVertically { it } + fadeIn(),
-                                    exit = slideOutVertically { it } + fadeOut(),
+                                    enter = Motion.barEnter,
+                                    exit = Motion.barExit,
                                 ) {
                                     playbackState.currentSong?.let { activeSong ->
                                         MiniPlayerBar(
@@ -900,8 +904,8 @@ internal fun ResonanceAppContent(
                     if (useNavigationRail && !isSearchScreen) {
                         AnimatedVisibility(
                             visible = playbackState.currentSong != null,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut(),
+                            enter = Motion.barEnter,
+                            exit = Motion.barExit,
                         ) {
                             playbackState.currentSong?.let { activeSong ->
                                 MiniPlayerBar(
@@ -924,8 +928,8 @@ internal fun ResonanceAppContent(
         // Full-screen Now Playing overlay
         AnimatedVisibility(
             visible = showNowPlaying && playbackState.currentSong != null,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            enter = Motion.sheetEnter,
+            exit = Motion.sheetExit,
         ) {
             val currentSong = playbackState.currentSong
             if (currentSong != null) {
@@ -1018,8 +1022,8 @@ internal fun ResonanceAppContent(
         // Full-screen Equalizer overlay opened from Now Playing menu
         AnimatedVisibility(
             visible = showEqualizer,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            enter = Motion.panelEnter,
+            exit = Motion.panelExit,
         ) {
             EqualizerScreen(
                 state = equalizerState,

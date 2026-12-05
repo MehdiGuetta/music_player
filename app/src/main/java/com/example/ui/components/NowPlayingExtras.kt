@@ -657,13 +657,22 @@ fun FullScreenLyrics(
     var closeOffset by remember { mutableFloatStateOf(0f) }
     val closeThresholdPx = with(density) { 110.dp.toPx() }
     val latestOnClose by rememberUpdatedState(onClose)
+    val closeDistancePx = with(density) { 900.dp.toPx() }
     fun settleClose(velocityY: Float) {
         val shouldClose = closeOffset > closeThresholdPx || velocityY > 1500f
         scope.launch {
             animate(
                 initialValue = closeOffset,
-                targetValue = if (shouldClose) closeOffset + 600f else 0f,
-                animationSpec = tween(if (shouldClose) 160 else 220),
+                targetValue = if (shouldClose) closeDistancePx else 0f,
+                initialVelocity = velocityY,
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                    stiffness = if (shouldClose) {
+                        androidx.compose.animation.core.Spring.StiffnessMedium
+                    } else {
+                        androidx.compose.animation.core.Spring.StiffnessMediumLow
+                    },
+                ),
             ) { value, _ -> closeOffset = value }
             if (shouldClose) latestOnClose()
         }
