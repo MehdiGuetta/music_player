@@ -435,10 +435,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Called by artwork views when a song has no embedded cover. */
+    private val onlineArtworkAttempted = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Looks each album up online at most once per app session (offline used to retry on every scroll). */
     fun requestOnlineArtwork(song: Song) {
         if (song.isSample || !fetchOnlineCovers.value) return
-        viewModelScope.launch { extrasRepository.fetchOnlineArtwork(song) }
+        if (!onlineArtworkAttempted.add(LibraryExtrasRepository.albumArtworkKey(song))) return
+        viewModelScope.launch(Dispatchers.IO) { extrasRepository.fetchOnlineArtwork(song) }
     }
+
+    val sleepTimerRemaining: StateFlow<Long?> = playbackController.sleepTimerRemaining
 
     // ---------- Playlists (.m3u) and backup ----------
 

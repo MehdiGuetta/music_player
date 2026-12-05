@@ -1004,6 +1004,7 @@ internal fun ResonanceAppContent(
                     },
                     onSaveLyrics = viewModel::saveEditedLyrics,
                     onLoadLyricsText = viewModel::loadLyricsText,
+                    sleepTimerRemainingFlow = viewModel.sleepTimerRemaining,
                     onDeleteSong = { song ->
                         songPendingDelete = song
                         viewModel.requestDeleteSong(song) { sender ->
