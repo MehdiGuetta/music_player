@@ -126,6 +126,7 @@ import com.example.ui.components.AudioSettingsSheet
 import com.example.ui.components.EditLyricsSheet
 import com.example.ui.components.FullScreenLyrics
 import com.example.ui.components.LyricsToolsSheet
+import com.example.ui.components.LyricsPreviewCard
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.SaveQueueDialog
 import com.example.ui.components.SongDetailsDialog
@@ -611,6 +612,18 @@ fun NowPlayingScreen(
                             testTag = "now_playing_more_action",
                         ) { showMenu = true }
                     }
+
+                    // Scroll down for a live lyrics preview (like Spotify)
+                    Spacer(modifier = Modifier.height(30.dp))
+                    LyricsPreviewCard(
+                        lyricsState = lyricsState,
+                        positionStateFlow = positionStateFlow,
+                        coverColor = artworkColor,
+                        onShowLyrics = { showLyrics = true },
+                        onFindLyrics = { showLyricsTools = true },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 

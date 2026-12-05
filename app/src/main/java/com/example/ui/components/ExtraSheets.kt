@@ -123,6 +123,57 @@ fun rememberArtworkColor(song: Song?): Color? {
     return color
 }
 
+/**
+ * Several colors picked from the cover (vibrant, dark vibrant, dominant, muted, ...), best
+ * first and without near-duplicates. Used for the lyrics share card colors.
+ */
+@Composable
+fun rememberArtworkSwatches(song: Song?): List<Color> {
+    val context = LocalContext.current
+    val onlineUrl = onlineArtworkUrl(LocalOnlineArtwork.current, song)
+    var colors by remember(song?.id, onlineUrl) { mutableStateOf<List<Color>>(emptyList()) }
+    LaunchedEffect(song?.id, onlineUrl) {
+        if (song == null) return@LaunchedEffect
+        val candidates = listOfNotNull(song.fallbackDrawableResId ?: song.artworkUri, onlineUrl)
+        for (model in candidates) {
+            val extracted = withContext(Dispatchers.IO) {
+                runCatching {
+                    val request = ImageRequest.Builder(context)
+                        .data(model)
+                        .size(160)
+                        .allowHardware(false)
+                        .build()
+                    val result = context.imageLoader.execute(request) as? SuccessResult
+                    val bitmap = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+                    val palette = Palette.from(bitmap).maximumColorCount(24).generate()
+                    val picked = listOfNotNull(
+                        palette.vibrantSwatch,
+                        palette.dominantSwatch,
+                        palette.darkVibrantSwatch,
+                        palette.mutedSwatch,
+                        palette.darkMutedSwatch,
+                        palette.lightVibrantSwatch,
+                        palette.lightMutedSwatch,
+                    ).map { Color(it.rgb) }
+                    val distinct = mutableListOf<Color>()
+                    for (c in picked) {
+                        val tooClose = distinct.any { other ->
+                            abs(c.red - other.red) + abs(c.green - other.green) + abs(c.blue - other.blue) < 0.12f
+                        }
+                        if (!tooClose) distinct += c
+                    }
+                    distinct.takeIf { it.isNotEmpty() }
+                }.getOrNull()
+            }
+            if (extracted != null) {
+                colors = extracted
+                break
+            }
+        }
+    }
+    return colors
+}
+
 // ---------- Audio settings ----------
 
 @OptIn(ExperimentalMaterial3Api::class)
