@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.data.local.LibraryCache
 import android.app.Application
 import android.app.RecoverableSecurityException
 import android.content.IntentSender
@@ -623,11 +624,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val libraryCache = LibraryCache(application)
+    private var probedSongIds: Set<String> = emptySet()
+    private var startupLoaded = false
+
     fun onAudioPermissionStatusChanged(granted: Boolean) {
         val previouslyGranted = _hasAudioPermission.value
         _hasAudioPermission.value = granted
-        if (granted && (!previouslyGranted || _scannedSongs.value.isEmpty())) {
+        if (!granted) return
+        if (!startupLoaded) {
+            startupLoaded = true
+            loadLibraryAtStartup()
+        } else if (!previouslyGranted || _scannedSongs.value.isEmpty()) {
             refreshLibrary(userInitiated = false)
+        }
+    }
+
+    /**
+     * Shows the saved library instantly, then rescans only if the phone's music changed while
+     * the app was closed (Android 11+), or quietly in the background on older phones.
+     */
+    private fun loadLibraryAtStartup() {
+        viewModelScope.launch {
+            val snapshot = libraryCache.load()
+            if (snapshot != null && _scannedSongs.value.isEmpty()) {
+                _scannedSongs.value = snapshot.songs
+                _isUsingSampleTracks.value = false
+                probedSongIds = snapshot.probedIds
+            }
+            val currentVersion = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() }
+            val unchanged = snapshot != null && currentVersion != null && currentVersion == snapshot.mediaStoreVersion
+            if (!unchanged) refreshLibrary(userInitiated = false)
         }
     }
 
@@ -638,9 +665,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _isPullRefreshing.value = true
             }
             try {
-                val result = musicRepository.scanLibrary()
+                val previous = if (_isUsingSampleTracks.value) emptyList() else _scannedSongs.value
+                val result = musicRepository.scanLibrary(previous, probedSongIds)
                 _scannedSongs.value = result.songs
                 _isUsingSampleTracks.value = result.isUsingSampleTracks
+                probedSongIds = result.probedIds
+                if (!result.isUsingSampleTracks) {
+                    libraryCache.save(
+                        songs = result.songs,
+                        probedIds = result.probedIds,
+                        mediaStoreVersion = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() },
+                    )
+                }
                 if (userInitiated) {
                     delay(250L)
                 }
