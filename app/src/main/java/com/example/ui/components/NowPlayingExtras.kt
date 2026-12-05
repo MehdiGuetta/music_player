@@ -1516,7 +1516,8 @@ private fun LyricsControlsDock(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    var dockMode by rememberSaveable { mutableIntStateOf(DOCK_FULL) }
+    // Opens as the slim row; drag up or tap the handle for the full controls
+    var dockMode by rememberSaveable { mutableIntStateOf(DOCK_MINI) }
     val dragOffset = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
     val switchDistancePx = with(density) { 40.dp.toPx() }
@@ -1619,12 +1620,16 @@ private fun LyricsControlsDock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    dockMode = if (dockMode == DOCK_HIDDEN) DOCK_FULL else dockMode + 1
+                    // Tap switches slim <-> full (drag down to hide); when hidden, tap brings back the slim row
+                    dockMode = when (dockMode) {
+                        DOCK_MINI -> DOCK_FULL
+                        else -> DOCK_MINI
+                    }
                 }
                 .semantics {
                     contentDescription = when (dockMode) {
                         DOCK_FULL -> "Playback controls, full. Tap or drag down to make them smaller"
-                        DOCK_MINI -> "Playback controls, small. Tap or drag down to hide, drag up to enlarge"
+                        DOCK_MINI -> "Playback controls, small. Tap or drag up to enlarge, drag down to hide"
                         else -> "Show playback controls"
                     }
                 }
