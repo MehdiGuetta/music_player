@@ -166,14 +166,16 @@ private fun SyncedPreview(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(250.dp)
+            .height(PREVIEW_HEIGHT)
             .verticalEdgeFadeMask(),
     ) {
         LazyColumn(
             state = listState,
             userScrollEnabled = false,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
+            // The sung line rests a little above the middle, with the previous line still
+            // visible above it (instead of being stuck at the very top)
+            contentPadding = PaddingValues(top = PREVIEW_ANCHOR, bottom = PREVIEW_HEIGHT - PREVIEW_ANCHOR),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             itemsIndexed(lines, key = { index, line -> "${index}_${line.timestampMs}" }) { index, line ->
@@ -208,7 +210,10 @@ private fun PreviewLine(text: String, color: Color) {
     )
 }
 
-/** Keeps the sung line near the top of the card with one smooth scroll. */
+private val PREVIEW_HEIGHT = 280.dp
+private val PREVIEW_ANCHOR = 96.dp
+
+/** Moves the sung line to its resting place in the card with one smooth scroll. */
 private suspend fun LazyListState.glideTo(index: Int) {
     val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
     if (item == null) {
