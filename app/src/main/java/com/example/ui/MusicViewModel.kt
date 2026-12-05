@@ -1,5 +1,6 @@
 package com.example.ui
 
+import kotlinx.coroutines.flow.flowOn
 import com.example.data.local.LibraryCache
 import android.app.Application
 import android.app.RecoverableSecurityException
@@ -120,7 +121,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         songOverrides,
     ) { songs, hideShort, overrides ->
         applySongOverrides(filterShortAudioSongs(songs, hideShort), overrides)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -128,7 +129,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val hiddenShortAudioCount: StateFlow<Int> = combine(_scannedSongs, hideShortAudio) { songs, hideShort ->
         if (!hideShort) 0 else songs.count { !it.isSample && it.durationMs < SHORT_AUDIO_DURATION_MS }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = 0,
@@ -165,7 +166,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             SortOption.DATE_ADDED -> filtered.sortedBy { it.dateAddedSec }
         }
         if (sortPrefs.sortAscending) sorted else sorted.reversed()
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -201,7 +202,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -221,7 +222,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -236,6 +237,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val albums: StateFlow<List<AlbumGroup>> = allSongs
         .map(::groupSongsIntoAlbums)
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -244,6 +246,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val artists: StateFlow<List<ArtistGroup>> = allSongs
         .map(::groupSongsIntoArtists)
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -583,6 +586,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_SHORT).show()
     }
 
+    // Declared before init: the library observer started in init uses them
+    private val libraryCache = LibraryCache(application)
+    @Volatile private var lastScannedMediaStoreVersion: String? = null
+    private var probedSongIds: Set<String> = emptySet()
+    private var startupLoaded = false
+
     init {
         playbackController.connect()
         observeLibrarySync()
@@ -613,20 +622,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .flatMapLatest { granted ->
                     if (granted) {
                         musicRepository.observeMediaStoreAudioChanges()
-                            .debounce(500L)
+                            .debounce(1_500L)
                     } else {
                         emptyFlow()
                     }
                 }
                 .collect {
-                    refreshLibrary(userInitiated = false)
+                    // Many apps poke MediaStore; only rescan when its version really changed
+                    val version = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() }
+                    if (version == null || version != lastScannedMediaStoreVersion) {
+                        refreshLibrary(userInitiated = false)
+                    }
                 }
         }
     }
 
-    private val libraryCache = LibraryCache(application)
-    private var probedSongIds: Set<String> = emptySet()
-    private var startupLoaded = false
 
     fun onAudioPermissionStatusChanged(granted: Boolean) {
         val previouslyGranted = _hasAudioPermission.value
@@ -654,6 +664,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             val currentVersion = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() }
             val unchanged = snapshot != null && currentVersion != null && currentVersion == snapshot.mediaStoreVersion
+            if (unchanged) lastScannedMediaStoreVersion = currentVersion
             if (!unchanged) refreshLibrary(userInitiated = false)
         }
     }
@@ -671,10 +682,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _isUsingSampleTracks.value = result.isUsingSampleTracks
                 probedSongIds = result.probedIds
                 if (!result.isUsingSampleTracks) {
+                    val version = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() }
+                    lastScannedMediaStoreVersion = version
                     libraryCache.save(
                         songs = result.songs,
                         probedIds = result.probedIds,
-                        mediaStoreVersion = withContext(Dispatchers.IO) { libraryCache.currentMediaStoreVersion() },
+                        mediaStoreVersion = version,
                     )
                 }
                 if (userInitiated) {

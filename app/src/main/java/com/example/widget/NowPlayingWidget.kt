@@ -268,11 +268,50 @@ object WidgetUpdater {
             if (compactIds.isNotEmpty()) renderCompact(context, manager, compactIds)
         }
         val squareIds = manager.getAppWidgetIds(ComponentName(context, SquarePlayerWidgetProvider::class.java))
-        if (squareIds.isNotEmpty()) renderSquare(context, manager, squareIds)
         val wideIds = manager.getAppWidgetIds(ComponentName(context, WidePlayerWidgetProvider::class.java))
-        if (wideIds.isNotEmpty()) renderWide(context, manager, wideIds)
+        if (wasPlaying == isPlaying) {
+            // Every second only the time and progress bar change: send just those, not the
+            // whole widget with its cover bitmaps (that was costly each second)
+            if (squareIds.isNotEmpty()) {
+                partialProgress(
+                    context, manager, squareIds, R.layout.widget_square_player,
+                    R.id.widget_square_elapsed, R.id.widget_square_remaining, R.id.widget_square_progress,
+                    positionMs, durationMs,
+                )
+            }
+            if (wideIds.isNotEmpty()) {
+                partialProgress(
+                    context, manager, wideIds, R.layout.widget_wide_player,
+                    R.id.widget_wide_elapsed, R.id.widget_wide_remaining, R.id.widget_wide_progress,
+                    positionMs, durationMs,
+                )
+            }
+        } else {
+            if (squareIds.isNotEmpty()) renderSquare(context, manager, squareIds)
+            if (wideIds.isNotEmpty()) renderWide(context, manager, wideIds)
+        }
         val lyricsIds = manager.getAppWidgetIds(ComponentName(context, LyricsWidgetProvider::class.java))
         if (lyricsIds.isNotEmpty()) renderLyrics(context, manager, lyricsIds)
+    }
+
+    private fun partialProgress(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        layoutId: Int,
+        elapsedId: Int,
+        remainingId: Int,
+        progressId: Int,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val clamped = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else 0L
+        val views = RemoteViews(context.packageName, layoutId).apply {
+            setTextViewText(elapsedId, formatWidgetDuration(clamped))
+            setTextViewText(remainingId, formatWidgetRemaining(clamped, durationMs))
+            setProgressBar(progressId, 1000, calculateWidgetProgress(clamped, durationMs), false)
+        }
+        manager.partiallyUpdateAppWidget(ids, views)
     }
 
     /** Updates favorite heart status if the given song is currently shown on widgets. */

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.runtime.compositionLocalOf
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +71,8 @@ import kotlinx.coroutines.withContext
 // ---------- App-wide hooks provided by ResonanceApp ----------
 
 /** Online cover URLs keyed by [LibraryExtrasRepository.albumArtworkKey]. */
-val LocalOnlineArtwork = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+// Dynamic (not static) so a newly found cover only recomposes artwork views, not the whole app
+val LocalOnlineArtwork = compositionLocalOf<Map<String, String>> { emptyMap() }
 
 /** Asks the app to look up a cover online for a song whose file has none. */
 val LocalRequestOnlineArtwork = staticCompositionLocalOf<(Song) -> Unit> { {} }
