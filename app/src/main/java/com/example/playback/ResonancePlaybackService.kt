@@ -17,6 +17,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import android.os.Bundle
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.example.R
+import com.example.data.local.FavoriteEntity
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.example.MainActivity
 import com.example.data.local.MusicDao
 import com.example.data.local.PlaybackPreferencesRepository
@@ -49,6 +58,10 @@ class ResonancePlaybackService : MediaSessionService() {
     private var lyricsLoadJob: Job? = null
     private var smartVolume: SmartVolumeController? = null
     private var favoriteIds: Set<String> = emptySet()
+
+    // Extra buttons in the media notification / lock screen player, next to prev, play and next
+    private val toggleFavoriteCommand = SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY)
+    private val toggleShuffleCommand = SessionCommand(COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -109,6 +122,7 @@ class ResonancePlaybackService : MediaSessionService() {
         serviceScope.launch {
             musicDao.observeFavoriteIds().collect { ids ->
                 favoriteIds = ids.toSet()
+                refreshNotificationButtons()
                 val currentId = player.currentMediaItem?.mediaId
                 if (!currentId.isNullOrBlank()) {
                     WidgetUpdater.updateFavorite(
@@ -150,6 +164,11 @@ class ResonancePlaybackService : MediaSessionService() {
                 smartVolume?.onMediaItemTransition(reason)
                 persistCurrentSnapshot(player)
                 updateWidget(player)
+                refreshNotificationButtons()
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                refreshNotificationButtons()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -181,9 +200,53 @@ class ResonancePlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        // Our own status bar icon and a clear channel name ("Now playing") in system settings
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelName(R.string.notification_channel_now_playing)
+                .build()
+                .also { it.setSmallIcon(R.drawable.ic_stat_resonance) },
+        )
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(object : MediaSession.Callback {
+                // Allow the favorite and shuffle buttons for every controller (notification,
+                // lock screen, Bluetooth, the app itself)
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(toggleFavoriteCommand)
+                        .add(toggleShuffleCommand)
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(sessionCommands)
+                        .build()
+                }
+
+                @Suppress("DEPRECATION")
+                override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+                    session.setCustomLayout(controller, notificationButtons(session.player))
+                }
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    when (customCommand.customAction) {
+                        COMMAND_TOGGLE_FAVORITE -> toggleCurrentFavorite(session.player)
+                        COMMAND_TOGGLE_SHUFFLE -> {
+                            session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
+                        }
+                        else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+
                 // Called when the widget or a headset button asks to play while nothing is loaded:
                 // rebuild the last queue from the saved song ids.
                 override fun onPlaybackResumption(
@@ -221,6 +284,54 @@ class ResonancePlaybackService : MediaSessionService() {
                 }
             })
             .build()
+    }
+
+    /** Heart (filled when the song is a favorite) and shuffle (dimmed when off). */
+    @OptIn(UnstableApi::class)
+    @Suppress("DEPRECATION")
+    private fun notificationButtons(player: Player): List<CommandButton> {
+        val songId = player.currentMediaItem?.mediaId
+        val isFavorite = !songId.isNullOrBlank() && songId in favoriteIds
+        val shuffleOn = player.shuffleModeEnabled
+        val favorite = CommandButton.Builder()
+            .setDisplayName(if (isFavorite) "Remove from favorites" else "Add to favorites")
+            .setIconResId(if (isFavorite) R.drawable.ic_notif_favorite_filled else R.drawable.ic_notif_favorite_outline)
+            .setSessionCommand(toggleFavoriteCommand)
+            .build()
+        val shuffle = CommandButton.Builder()
+            .setDisplayName(if (shuffleOn) "Turn shuffle off" else "Turn shuffle on")
+            .setIconResId(if (shuffleOn) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle_off)
+            .setSessionCommand(toggleShuffleCommand)
+            .build()
+        return ImmutableList.of(favorite, shuffle)
+    }
+
+    @OptIn(UnstableApi::class)
+    @Suppress("DEPRECATION")
+    private fun refreshNotificationButtons() {
+        val session = mediaSession ?: return
+        session.setCustomLayout(notificationButtons(session.player))
+    }
+
+    private fun toggleCurrentFavorite(player: Player) {
+        val songId = player.currentMediaItem?.mediaId
+        if (songId.isNullOrBlank()) return
+        val makeFavorite = songId !in favoriteIds
+        // Update the heart right away; the database write follows
+        favoriteIds = if (makeFavorite) favoriteIds + songId else favoriteIds - songId
+        refreshNotificationButtons()
+        WidgetUpdater.updateFavorite(
+            context = applicationContext,
+            songId = songId,
+            isFavorite = makeFavorite,
+        )
+        historyWriteScope.launch {
+            if (makeFavorite) {
+                musicDao.insertFavorite(FavoriteEntity(songId = songId))
+            } else {
+                musicDao.deleteFavorite(songId)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -383,5 +494,10 @@ class ResonancePlaybackService : MediaSessionService() {
                 queueIds = queueIds,
             )
         }
+    }
+
+    private companion object {
+        const val COMMAND_TOGGLE_FAVORITE = "com.example.playback.TOGGLE_FAVORITE"
+        const val COMMAND_TOGGLE_SHUFFLE = "com.example.playback.TOGGLE_SHUFFLE"
     }
 }
