@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -678,6 +682,31 @@ fun FullScreenLyrics(
         }
     }
 
+    // How the sung line lights up, chosen per song: whole line, word by word, or a smooth sweep
+    var lyricMode by remember(song.id) {
+        mutableIntStateOf(
+            lyricsPrefs.getInt("mode_${song.id}", lyricsPrefs.getInt("mode_default", LYRIC_MODE_SWEEP))
+                .coerceIn(LYRIC_MODE_LINE, LYRIC_MODE_SWEEP),
+        )
+    }
+    var modeHintSeq by remember { mutableIntStateOf(0) }
+    var showModeHint by remember { mutableStateOf(false) }
+    LaunchedEffect(modeHintSeq) {
+        if (modeHintSeq > 0) {
+            showModeHint = true
+            delay(1_100L)
+            showModeHint = false
+        }
+    }
+    fun cycleLyricMode() {
+        lyricMode = (lyricMode + 1) % 3
+        lyricsPrefs.edit()
+            .putInt("mode_${song.id}", lyricMode)
+            .putInt("mode_default", lyricMode)
+            .apply()
+        modeHintSeq++
+    }
+
     // Swipe down on the header (or pull down at the top of the lyrics) to close
     var closeOffset by remember { mutableFloatStateOf(0f) }
     val closeThresholdPx = with(density) { 110.dp.toPx() }
@@ -703,40 +732,6 @@ fun FullScreenLyrics(
         }
     }
 
-    // Play/Pause dock expansion: 1f = Full, 0.5f = Compact, 0f = Mini Bar; dockHidden = fully closed
-    val dockExpansion = remember { Animatable(1f) }
-    var dockHidden by rememberSaveable { mutableStateOf(false) }
-    // How far the controls have been pulled down below the mini bar; they follow the finger
-    // and then glide away (or spring back) instead of disappearing in one jump.
-    val dockDrop = remember { Animatable(0f) }
-    var dockHeightPx by remember { mutableIntStateOf(0) }
-    fun settleDock(velocityY: Float, forceClose: Boolean = false) {
-        val height = dockHeightPx.toFloat().coerceAtLeast(1f)
-        val shouldClose = forceClose || dockDrop.value > height * 0.35f || (dockDrop.value > 0f && velocityY > 1200f)
-        scope.launch {
-            if (shouldClose) {
-                dockDrop.animateTo(
-                    targetValue = height,
-                    animationSpec = tween(
-                        durationMillis = (220 * (1f - dockDrop.value / height)).roundToInt().coerceIn(90, 220),
-                        easing = Motion.EmphasizedAccelerate,
-                    ),
-                )
-                dockHidden = true
-            } else if (dockDrop.value > 0f) {
-                dockDrop.animateTo(
-                    targetValue = 0f,
-                    initialVelocity = velocityY,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                )
-            }
-        }
-    }
-    LaunchedEffect(dockHidden) {
-        // Reset the pull when the controls come back, so they appear in their normal place
-        if (!dockHidden) dockDrop.snapTo(0f)
-    }
-
     // Long-press a line to pick up to 6 lines and share them as a card (like Spotify)
     var selectionMode by remember(song.id) { mutableStateOf(false) }
     val selectedLines = remember(song.id) { mutableStateListOf<Int>() }
@@ -759,8 +754,6 @@ fun FullScreenLyrics(
         selectionMode = false
         selectedLines.clear()
     }
-    var isResizingDock by remember { mutableStateOf(false) }
-    val dragRangePx = with(density) { 130.dp.toPx().coerceAtLeast(1f) }
 
     val scrollConnection = remember(song.id) {
         object : NestedScrollConnection {
@@ -934,6 +927,38 @@ fun FullScreenLyrics(
                     )
                 }
 
+                // Line / Word / Sweep: how the sung line lights up (saved for this song)
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable { cycleLyricMode() }
+                        .padding(horizontal = 12.dp)
+                        .semantics { contentDescription = "Highlight style: ${lyricModeName(lyricMode)}. Tap to change" }
+                        .testTag("lyrics_mode_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = lyricMode,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInVertically(tween(220, easing = Motion.EmphasizedDecelerate)) { it / 2 })
+                                .togetherWith(fadeOut(tween(110)) + slideOutVertically(tween(160)) { -it / 2 })
+                        },
+                        label = "lyric_mode_label",
+                    ) { mode ->
+                        Text(
+                            text = when (mode) {
+                                LYRIC_MODE_LINE -> "Line"
+                                LYRIC_MODE_WORD -> "Word"
+                                else -> "Sweep"
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
                 if (onEditLyrics != null) {
                     IconButton(
                         onClick = onEditLyrics,
@@ -1077,6 +1102,26 @@ fun FullScreenLyrics(
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
+                    visible = showModeHint && !showScaleHint,
+                    enter = fadeIn(tween(160)) + slideInVertically(tween(260, easing = Motion.EmphasizedDecelerate)) { -it },
+                    exit = fadeOut(tween(200)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                        .zIndex(2f),
+                ) {
+                    Text(
+                        lyricModeName(lyricMode),
+                        color = Color.Black,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.95f))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showScaleHint,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1186,7 +1231,8 @@ fun FullScreenLyrics(
                                 )
 
                                 // Musixmatch-style sweep: the active line fills with white as it is sung
-                                val karaoke = isActive && !selectionMode && !isBlankInstrumental
+                                val karaoke = isActive && !selectionMode && !isBlankInstrumental && lyricMode != LYRIC_MODE_LINE
+                                val wordByWord = lyricMode == LYRIC_MODE_WORD
                                 val fill = remember { Animatable(0f) }
                                 LaunchedEffect(karaoke, isPlaying, line.timestampMs) {
                                     if (!karaoke) {
@@ -1257,7 +1303,11 @@ fun FullScreenLyrics(
                                         modifier = Modifier.drawWithContent {
                                             val layout = layoutHolder.value
                                             if (karaoke && layout != null) {
-                                                drawKaraokeLine(layout, fill.value, featherPx)
+                                                if (wordByWord) {
+                                                    drawWordByWord(layout, layoutHolder.words(layout), fill.value, featherPx)
+                                                } else {
+                                                    drawKaraokeLine(layout, fill.value, featherPx)
+                                                }
                                             } else {
                                                 drawContent()
                                             }
@@ -1414,399 +1464,18 @@ fun FullScreenLyrics(
                 }
             }
 
-            // Resizable Play/Pause dock with interactive drag/tap handle bar
-            val expansion = dockExpansion.value.coerceIn(0f, 1f)
-            val durationMs = positionState.durationMs.coerceAtLeast(1L)
-            var isScrubbing by remember { mutableStateOf(false) }
-            var scrubFraction by remember { mutableFloatStateOf(0f) }
-            val liveFraction = (positionState.currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            val sliderValue = if (isScrubbing) scrubFraction else liveFraction
-            val displayPositionMs = if (isScrubbing) (scrubFraction * durationMs).toLong() else positionState.currentPositionMs
-
-            val isMiniDock = expansion <= 0.18f
-
-            // When the controls are fully closed only a small handle is left to bring them back
-            androidx.compose.animation.AnimatedVisibility(
-                visible = dockHidden,
-                enter = fadeIn(tween(durationMillis = 220, delayMillis = 140)),
-                exit = fadeOut(tween(90)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(28.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            dockHidden = false
-                            scope.launch { dockExpansion.snapTo(0.5f) }
-                        }
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                if (dragAmount < -6f) {
-                                    change.consume()
-                                    dockHidden = false
-                                    scope.launch { dockExpansion.snapTo(0.5f) }
-                                }
-                            }
-                        }
-                        .semantics { contentDescription = "Show playback controls" }
-                        .testTag("lyrics_controls_show_handle"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.4f)),
-                    )
-                }
-            }
-
-            // Coming back: the space opens and the controls rise into it. Leaving: by the time this
-            // runs the controls have already slid out of sight, so only the empty space closes.
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !dockHidden,
-                enter = expandVertically(
-                    animationSpec = tween(durationMillis = 380, easing = Motion.EmphasizedDecelerate),
-                    expandFrom = Alignment.Top,
-                ) + slideInVertically(
-                    animationSpec = tween(durationMillis = 380, easing = Motion.EmphasizedDecelerate),
-                    initialOffsetY = { it / 2 },
-                ) + fadeIn(tween(durationMillis = 200)),
-                exit = shrinkVertically(
-                    animationSpec = tween(durationMillis = 260, easing = Motion.Standard),
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(tween(durationMillis = 120)),
-            ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { dockHeightPx = it.height }
-                    .graphicsLayer {
-                        val drop = dockDrop.value
-                        translationY = drop
-                        alpha = if (dockHeightPx > 0) (1f - drop / dockHeightPx).coerceIn(0f, 1f) else 1f
-                    }
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(Color(0xFF0A0A0E).copy(alpha = 0.84f))
-                    .border(
-                        width = 0.75.dp,
-                        color = Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    )
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = if (isMiniDock) 10.dp else lerp(10.dp, 18.dp, expansion))
-                    .testTag("lyrics_playback_dock"),
-            ) {
-                // Interactive resizer handle: drag vertically or tap to cycle Full -> Compact -> Mini
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            if (dockExpansion.value <= 0.2f) {
-                                // Mini bar -> fully closed, gliding down out of sight
-                                settleDock(velocityY = 0f, forceClose = true)
-                                return@clickable
-                            }
-                            val nextTarget = if (dockExpansion.value > 0.75f) 0.5f else 0f
-                            scope.launch {
-                                dockExpansion.animateTo(
-                                    targetValue = nextTarget,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                )
-                            }
-                        }
-                        .pointerInput(dragRangePx) {
-                            val tracker = VelocityTracker()
-                            var liveExpansion = 1f
-                            detectVerticalDragGestures(
-                                onDragStart = {
-                                    isResizingDock = true
-                                    tracker.resetTracking()
-                                    liveExpansion = dockExpansion.value
-                                },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    val drop = dockDrop.value
-                                    when {
-                                        // Pulling back up while the controls are pulled down: raise them first
-                                        drop > 0f && dragAmount < 0f -> {
-                                            val next = (drop + dragAmount).coerceAtLeast(0f)
-                                            scope.launch { dockDrop.snapTo(next) }
-                                        }
-                                        // Already at the mini bar and still pulling down: the controls follow the finger
-                                        liveExpansion <= 0.001f && dragAmount > 0f -> {
-                                            val next = (drop + dragAmount).coerceAtMost(dockHeightPx.toFloat().coerceAtLeast(1f))
-                                            scope.launch { dockDrop.snapTo(next) }
-                                        }
-                                        else -> {
-                                            liveExpansion = (liveExpansion - (dragAmount / dragRangePx)).coerceIn(0f, 1f)
-                                            val next = liveExpansion
-                                            scope.launch { dockExpansion.snapTo(next) }
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    isResizingDock = false
-                                    val velocityY = tracker.calculateVelocity().y
-                                    if (dockDrop.value > 0f) {
-                                        settleDock(velocityY)
-                                        return@detectVerticalDragGestures
-                                    }
-                                    // Snap to the nearest size, nudged by the fling direction
-                                    val v = liveExpansion - velocityY / 6000f
-                                    val snapped = when {
-                                        v < 0.25f -> 0f
-                                        v < 0.72f -> 0.5f
-                                        else -> 1f
-                                    }
-                                    scope.launch {
-                                        dockExpansion.animateTo(
-                                            targetValue = snapped,
-                                            initialVelocity = -velocityY / dragRangePx,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onDragCancel = {
-                                    isResizingDock = false
-                                    settleDock(0f)
-                                },
-                            )
-                        }
-                        .semantics {
-                            contentDescription = when {
-                                isMiniDock -> "Resize controls bar, currently compact mini, tap to expand"
-                                expansion < 0.72f -> "Resize controls bar, currently medium, tap to minimize"
-                                else -> "Resize controls bar, currently full, tap to shrink"
-                            }
-                        }
-                        .testTag("lyrics_controls_resizer"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val pillWidth by animateDpAsState(
-                        targetValue = if (isResizingDock) 56.dp else 40.dp,
-                        animationSpec = tween(150),
-                        label = "resizer_pill_width",
-                    )
-                    val pillColor by animateColorAsState(
-                        targetValue = Color.White.copy(alpha = if (isResizingDock) 0.72f else 0.34f),
-                        animationSpec = tween(150),
-                        label = "resizer_pill_color",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(pillWidth)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(pillColor),
-                    )
-                }
-
-                if (isMiniDock) {
-                    // Sleek single-row Mini Bar mode
-                    LyricsSeekBar(
-                        progress = sliderValue,
-                        onProgressChange = { fraction ->
-                            isScrubbing = true
-                            scrubFraction = fraction
-                        },
-                        onProgressChangeFinished = {
-                            onSeekTo((scrubFraction * durationMs).toLong())
-                            isScrubbing = false
-                        },
-                        trackHeight = 3.5.dp,
-                        thumbRadius = 5.dp,
-                        touchHeight = 20.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onToggleFavorite,
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipPrevious,
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Previous track",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable(onClick = onTogglePlayPause)
-                                .testTag("lyrics_play_pause_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.Black,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipNext,
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Next track",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                        Text(
-                            formatDuration(displayPositionMs),
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = TimecodeTextStyle,
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                    }
-                } else {
-                    // Fluidly scaled Compact <-> Full dock
-                    val normalized = ((expansion - 0.18f) / 0.82f).coerceIn(0f, 1f)
-                    val playPauseSize = lerp(46.dp, 64.dp, normalized)
-                    val playPauseIconSize = lerp(25.dp, 34.dp, normalized)
-                    val skipIconSize = lerp(26.dp, 32.dp, normalized)
-                    val actionButtonSize = lerp(42.dp, 48.dp, normalized)
-                    val controlsSpacing = lerp(2.dp, 8.dp, normalized)
-
-                    LyricsSeekBar(
-                        progress = sliderValue,
-                        onProgressChange = { fraction ->
-                            isScrubbing = true
-                            scrubFraction = fraction
-                        },
-                        onProgressChangeFinished = {
-                            onSeekTo((scrubFraction * durationMs).toLong())
-                            isScrubbing = false
-                        },
-                        trackHeight = lerp(3.5.dp, 5.dp, normalized),
-                        thumbRadius = lerp(5.5.dp, 7.dp, normalized),
-                        touchHeight = lerp(24.dp, 30.dp, normalized),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            formatDuration(displayPositionMs),
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = TimecodeTextStyle,
-                        )
-                        Text(
-                            formatDuration(positionState.durationMs),
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = TimecodeTextStyle,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(controlsSpacing))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onToggleFavorite,
-                            modifier = Modifier.size(actionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
-                                modifier = Modifier.size(lerp(20.dp, 24.dp, normalized)),
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipPrevious,
-                            modifier = Modifier.size(actionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Previous track",
-                                tint = Color.White,
-                                modifier = Modifier.size(skipIconSize),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(playPauseSize)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable(onClick = onTogglePlayPause)
-                                .testTag("lyrics_play_pause_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.Black,
-                                modifier = Modifier.size(playPauseIconSize),
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipNext,
-                            modifier = Modifier.size(actionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Next track",
-                                tint = Color.White,
-                                modifier = Modifier.size(skipIconSize),
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenLyricsTools,
-                            modifier = Modifier.size(actionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Lyrics sync & search",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(lerp(20.dp, 22.dp, normalized)),
-                            )
-                        }
-                    }
-                }
-            }
-            }
+            // Playback controls: full, one slim row, or tucked away. Drag anywhere on it, or tap the handle.
+            LyricsControlsDock(
+                positionStateFlow = positionStateFlow,
+                isPlaying = isPlaying,
+                isFavorite = isFavorite,
+                onSeekTo = onSeekTo,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onToggleFavorite = onToggleFavorite,
+                onOpenLyricsTools = onOpenLyricsTools,
+            )
         }
     }
 
@@ -1820,6 +1489,315 @@ fun FullScreenLyrics(
                 exitSelection()
             },
         )
+    }
+}
+
+private const val DOCK_FULL = 0
+private const val DOCK_MINI = 1
+private const val DOCK_HIDDEN = 2
+
+/**
+ * Playback controls under the lyrics, in three sizes: full, one slim row, or tucked away with
+ * only the handle left. Drag anywhere on the panel (it follows the finger) or tap the handle.
+ * Sizes change with one spring and the contents crossfade, so nothing is re-sized every frame.
+ */
+@Composable
+private fun LyricsControlsDock(
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    isPlaying: Boolean,
+    isFavorite: Boolean,
+    onSeekTo: (Long) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenLyricsTools: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var dockMode by rememberSaveable { mutableIntStateOf(DOCK_FULL) }
+    val dragOffset = remember { Animatable(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val switchDistancePx = with(density) { 40.dp.toPx() }
+
+    fun settle(velocityY: Float) {
+        val drag = dragOffset.value
+        dockMode = when {
+            drag > switchDistancePx || velocityY > 1100f -> (dockMode + 1).coerceAtMost(DOCK_HIDDEN)
+            drag < -switchDistancePx || velocityY < -1100f -> (dockMode - 1).coerceAtLeast(DOCK_FULL)
+            else -> dockMode
+        }
+        scope.launch {
+            dragOffset.animateTo(
+                targetValue = 0f,
+                initialVelocity = velocityY,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
+    val positionState by positionStateFlow.collectAsStateWithLifecycle()
+    val durationMs = positionState.durationMs.coerceAtLeast(1L)
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    val liveFraction = (positionState.currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val sliderValue = if (isScrubbing) scrubFraction else liveFraction
+    val displayPositionMs = if (isScrubbing) (scrubFraction * durationMs).toLong() else positionState.currentPositionMs
+    val onScrub: (Float) -> Unit = { fraction ->
+        isScrubbing = true
+        scrubFraction = fraction
+    }
+    val onScrubEnd: () -> Unit = {
+        onSeekTo((scrubFraction * durationMs).toLong())
+        isScrubbing = false
+    }
+
+    val hidden = dockMode == DOCK_HIDDEN
+    val panelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val panelColor by animateColorAsState(
+        targetValue = if (hidden) Color.Transparent else Color(0xFF0A0A0E).copy(alpha = 0.88f),
+        animationSpec = tween(durationMillis = 280, easing = Motion.Standard),
+        label = "dock_panel_color",
+    )
+    val panelBorder by animateColorAsState(
+        targetValue = if (hidden) Color.Transparent else Color.White.copy(alpha = 0.12f),
+        animationSpec = tween(durationMillis = 280, easing = Motion.Standard),
+        label = "dock_panel_border",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            // Outside the moving layer, so the finger position is not affected by the movement
+            .pointerInput(Unit) {
+                val tracker = VelocityTracker()
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        dragging = true
+                        total = dragOffset.value
+                        tracker.resetTracking()
+                    },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        total += amount
+                        val next = total
+                        scope.launch { dragOffset.snapTo(next) }
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        settle(tracker.calculateVelocity().y)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        settle(0f)
+                    },
+                )
+            }
+            .graphicsLayer {
+                // Follows the finger down; resists a little going up
+                val d = dragOffset.value
+                translationY = if (d >= 0f) d * 0.7f else d * 0.3f
+            }
+            .clip(panelShape)
+            .background(panelColor)
+            .border(width = 0.75.dp, color = panelBorder, shape = panelShape)
+            .padding(horizontal = 20.dp)
+            .testTag("lyrics_playback_dock"),
+    ) {
+        // Big handle: the whole top strip is the touch target
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    dockMode = if (dockMode == DOCK_HIDDEN) DOCK_FULL else dockMode + 1
+                }
+                .semantics {
+                    contentDescription = when (dockMode) {
+                        DOCK_FULL -> "Playback controls, full. Tap or drag down to make them smaller"
+                        DOCK_MINI -> "Playback controls, small. Tap or drag down to hide, drag up to enlarge"
+                        else -> "Show playback controls"
+                    }
+                }
+                .testTag("lyrics_controls_resizer"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val pillWidth by animateDpAsState(
+                targetValue = if (dragging) 64.dp else 44.dp,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "dock_handle_width",
+            )
+            val pillAlpha by animateFloatAsState(
+                targetValue = when {
+                    dragging -> 0.85f
+                    hidden -> 0.6f
+                    else -> 0.4f
+                },
+                animationSpec = tween(180),
+                label = "dock_handle_alpha",
+            )
+            Box(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = pillAlpha)),
+            )
+        }
+
+        AnimatedContent(
+            targetState = dockMode,
+            transitionSpec = {
+                (
+                    fadeIn(tween(durationMillis = 220, delayMillis = 60)) +
+                        slideInVertically(tween(durationMillis = 340, easing = Motion.EmphasizedDecelerate)) { it / 8 }
+                    )
+                    .togetherWith(fadeOut(tween(durationMillis = 110)))
+                    .using(
+                        SizeTransform(clip = true) { _, _ ->
+                            spring<IntSize>(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    )
+            },
+            contentAlignment = Alignment.TopCenter,
+            label = "lyrics_dock_mode",
+        ) { mode ->
+            when (mode) {
+                DOCK_FULL -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 18.dp),
+                ) {
+                    LyricsSeekBar(
+                        progress = sliderValue,
+                        onProgressChange = onScrub,
+                        onProgressChangeFinished = onScrubEnd,
+                        trackHeight = 5.dp,
+                        thumbRadius = 7.dp,
+                        touchHeight = 30.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(formatDuration(displayPositionMs), color = Color.White.copy(alpha = 0.78f), style = TimecodeTextStyle)
+                        Text(formatDuration(positionState.durationMs), color = Color.White.copy(alpha = 0.78f), style = TimecodeTextStyle)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        IconButton(onClick = onSkipPrevious, modifier = Modifier.size(52.dp)) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous track", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .clickable(onClick = onTogglePlayPause)
+                                .testTag("lyrics_play_pause_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.Black,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                        IconButton(onClick = onSkipNext, modifier = Modifier.size(52.dp)) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                        IconButton(onClick = onOpenLyricsTools, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = "Lyrics sync & search",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+
+                DOCK_MINI -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Play/pause sits at the side, away from the handle, so it is not hit by accident
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(onClick = onTogglePlayPause)
+                            .testTag("lyrics_play_pause_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.Black,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        LyricsSeekBar(
+                            progress = sliderValue,
+                            onProgressChange = onScrub,
+                            onProgressChangeFinished = onScrubEnd,
+                            trackHeight = 4.dp,
+                            thumbRadius = 6.dp,
+                            touchHeight = 24.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(formatDuration(displayPositionMs), color = Color.White.copy(alpha = 0.7f), style = TimecodeTextStyle)
+                            Text(formatDuration(positionState.durationMs), color = Color.White.copy(alpha = 0.7f), style = TimecodeTextStyle)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(onClick = onSkipNext, modifier = Modifier.size(46.dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                }
+
+                else -> Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1840,15 +1818,136 @@ private const val UNSUNG_ALPHA = 0.38f
  * Heavy, rounded geometric sans like Musixmatch's lyrics view (Plus Jakarta Sans, static bold
  * files so the weight is really heavy instead of a faked bold).
  */
-private val LyricsFont = FontFamily(
+internal val LyricsFont = FontFamily(
     Font(R.font.jakarta_semibold, FontWeight.SemiBold),
     Font(R.font.jakarta_bold, FontWeight.Bold),
     Font(R.font.jakarta_extrabold, FontWeight.ExtraBold),
 )
 
+private const val LYRIC_MODE_LINE = 0
+private const val LYRIC_MODE_WORD = 1
+private const val LYRIC_MODE_SWEEP = 2
+
+private fun lyricModeName(mode: Int): String = when (mode) {
+    LYRIC_MODE_LINE -> "Line by line"
+    LYRIC_MODE_WORD -> "Word by word"
+    else -> "Smooth sweep"
+}
+
 /** Holds a line's text layout for drawing, without causing recomposition. */
 private class LyricLayoutHolder {
     var value: TextLayoutResult? = null
+    private var wordsFor: TextLayoutResult? = null
+    private var cachedWords: LyricWords? = null
+
+    /** Where each word sits, worked out once per layout (not every frame). */
+    fun words(layout: TextLayoutResult): LyricWords {
+        val cached = cachedWords
+        if (cached != null && wordsFor === layout) return cached
+        return LyricWords.from(layout).also {
+            cachedWords = it
+            wordsFor = layout
+        }
+    }
+}
+
+/**
+ * The words of one lyric line: their boxes and where each starts in reading order, measured
+ * in pixels across all wrapped lines (so timing follows how long each word looks).
+ */
+private class LyricWords(
+    val total: Float,
+    val starts: FloatArray,
+    val rects: List<Rect>,
+    val lines: IntArray,
+) {
+    companion object {
+        fun from(layout: TextLayoutResult): LyricWords {
+            val text = layout.layoutInput.text.text
+            val lineCount = layout.lineCount
+            val lineStartPos = FloatArray(lineCount)
+            var acc = 0f
+            for (i in 0 until lineCount) {
+                lineStartPos[i] = acc
+                acc += (layout.getLineRight(i) - layout.getLineLeft(i)).coerceAtLeast(0f)
+            }
+            val starts = ArrayList<Float>()
+            val rects = ArrayList<Rect>()
+            val lines = ArrayList<Int>()
+            var i = 0
+            while (i < text.length) {
+                if (text[i].isWhitespace()) {
+                    i++
+                    continue
+                }
+                var j = i
+                while (j < text.length && !text[j].isWhitespace()) j++
+                // A very long word can be split over two lines; measure each part on its own line
+                var segStart = i
+                while (segStart < j) {
+                    val line = layout.getLineForOffset(segStart)
+                    val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+                    val segEnd = if (lineEnd in (segStart + 1) until j) lineEnd else j
+                    val first = layout.getBoundingBox(segStart)
+                    val last = layout.getBoundingBox(segEnd - 1)
+                    val left = minOf(first.left, last.left)
+                    val right = maxOf(first.right, last.right)
+                    val rtl = layout.getParagraphDirection(segStart) == ResolvedTextDirection.Rtl
+                    val offsetInLine = if (rtl) layout.getLineRight(line) - right else left - layout.getLineLeft(line)
+                    starts += lineStartPos[line] + offsetInLine.coerceAtLeast(0f)
+                    rects += Rect(left, layout.getLineTop(line), right, layout.getLineBottom(line))
+                    lines += line
+                    segStart = segEnd
+                }
+                i = j
+            }
+            return LyricWords(acc, starts.toFloatArray(), rects, lines.toIntArray())
+        }
+    }
+}
+
+/**
+ * Word by word: each word lights up (with a quick fade) as soon as the sung position reaches
+ * it, instead of a sweep cutting through the middle of words.
+ */
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawWordByWord(
+    layout: TextLayoutResult,
+    words: LyricWords,
+    fill: Float,
+    fadePx: Float,
+) {
+    val pad = 28f
+    val bounds = Rect(Offset.Zero, size).inflate(pad)
+    val canvas = drawContext.canvas
+
+    canvas.saveLayer(bounds, Paint().apply { alpha = UNSUNG_ALPHA })
+    drawContent()
+    canvas.restore()
+    if (fill <= 0f || words.starts.isEmpty()) return
+
+    val position = fill * words.total
+    val lastLine = layout.lineCount - 1
+    for (k in words.starts.indices) {
+        val amount = ((position - words.starts[k]) / fadePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        if (amount <= 0f) continue
+        val rect = words.rects[k]
+        val line = words.lines[k]
+        canvas.save()
+        canvas.clipRect(
+            left = rect.left - 8f,
+            top = if (line == 0) -pad else rect.top,
+            right = rect.right + 8f,
+            bottom = if (line == lastLine) size.height + pad else rect.bottom,
+        )
+        if (amount >= 1f) {
+            drawContent()
+        } else {
+            canvas.saveLayer(bounds, Paint().apply { alpha = amount })
+            drawContent()
+            canvas.restore()
+        }
+        canvas.restore()
+    }
 }
 
 /** True when the first letter of [text] is from a right-to-left script (Arabic, Hebrew...). */

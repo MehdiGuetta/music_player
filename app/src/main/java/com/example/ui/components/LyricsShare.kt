@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.ui.res.painterResource
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.Image
 import com.example.R
@@ -106,19 +109,18 @@ fun LyricsShareSheet(
     val scope = rememberCoroutineScope()
     val graphicsLayer = rememberGraphicsLayer()
 
-    val palette = remember(coverColor) {
-        listOfNotNull(
-            coverColor?.let { vividVersionOf(it, lightness = 0.46f) }, // cover color, made vivid
-            coverColor?.let { vividVersionOf(it, lightness = 0.24f) }, // cover color, deep
-            Color(0xFFC8E65A), // lime
-            Color(0xFFC9A6F2), // lavender
-            Color(0xFFFF7A59), // coral
-            Color(0xFF3D7BF2), // ocean
-            Color(0xFFF25C8A), // rose
-            Color(0xFF121214), // black
-        )
+    // Colors taken from the cover itself (like Spotify), then black and off-white
+    val swatches = rememberArtworkSwatches(song)
+    val palette = remember(swatches, coverColor) {
+        val fromCover = swatches.ifEmpty { listOfNotNull(coverColor) }.map { cardReadyColor(it) }
+        (fromCover + listOf(Color(0xFF121214), Color(0xFFF1EFE9))).distinct()
     }
     var cardColor by remember(palette) { mutableStateOf(palette.first()) }
+    val shownColor by animateColorAsState(
+        targetValue = cardColor,
+        animationSpec = tween(durationMillis = 320),
+        label = "share_card_color",
+    )
     var busy by remember { mutableStateOf(false) }
 
     fun withCardImage(action: suspend (Uri, Bitmap) -> Unit) {
@@ -158,17 +160,41 @@ fun LyricsShareSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // The card preview is also what gets saved as the image
+            // Preview on the same dark backdrop the Instagram Story gets; only the card is saved
             Box(
                 modifier = Modifier
-                    .drawWithContent {
-                        graphicsLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(graphicsLayer)
-                    }
-                    .testTag("lyrics_share_card"),
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.verticalGradient(listOf(darker(shownColor, 0.35f), darker(shownColor, 0.75f))),
+                    )
+                    .padding(vertical = 30.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                LyricsShareCard(song = song, lines = lines, background = cardColor)
+                Box(
+                    modifier = Modifier
+                        .drawWithContent {
+                            graphicsLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(graphicsLayer)
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            // Tap the card to try the next color, like Spotify
+                            val i = palette.indexOf(cardColor)
+                            cardColor = palette[(i + 1) % palette.size]
+                        }
+                        .testTag("lyrics_share_card"),
+                ) {
+                    LyricsShareCard(song = song, lines = lines, background = shownColor)
+                }
             }
+            Text(
+                "Tap the card to change its color",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             // Color choices
             Row(
@@ -255,7 +281,10 @@ fun LyricsShareSheet(
     }
 }
 
-/** Bold, Spotify-like card: cover, song, artist and the chosen lines on a vivid color. */
+/**
+ * Spotify-like card: flat cover color, small cover with song and artist, the lines in heavy
+ * type (black on light colors, white on dark ones) and the app logo at the bottom.
+ */
 @Composable
 fun LyricsShareCard(
     song: Song,
@@ -264,19 +293,18 @@ fun LyricsShareCard(
     modifier: Modifier = Modifier,
 ) {
     val textColor = readableOn(background)
-    val lighter = remember(background) { Color.White.copy(alpha = 0.16f).compositeOver(background) }
     Column(
         modifier = modifier
-            .width(316.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(lighter, background)))
-            .padding(horizontal = 24.dp, vertical = 26.dp),
+            .width(300.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(background)
+            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AlbumArtwork(
                 song = song,
-                modifier = Modifier.size(46.dp),
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(6.dp),
                 iconSize = 20.dp,
                 artworkSize = 96.dp,
                 crossfade = false,
@@ -288,14 +316,14 @@ fun LyricsShareCard(
                     color = textColor,
                     fontFamily = ShareCardFont,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     letterSpacing = (-0.2).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     song.artist,
-                    color = textColor.copy(alpha = 0.78f),
+                    color = textColor.copy(alpha = 0.72f),
                     fontFamily = ShareCardFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -304,20 +332,20 @@ fun LyricsShareCard(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(22.dp))
         lines.forEach { line ->
             Text(
                 line,
                 color = textColor,
                 fontFamily = ShareCardFont,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
                 letterSpacing = (-0.5).sp,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             )
         }
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             // App logo (the launcher icon: lime disc with equalizer bars)
             Box(
@@ -350,12 +378,15 @@ private val ShareCardFont = FontFamily(
     Font(R.font.jakarta_extrabold, FontWeight.ExtraBold),
 )
 
-/** Same hue as [color], with enough saturation and a set lightness so the card looks vivid. */
-private fun vividVersionOf(color: Color, lightness: Float): Color {
+/**
+ * A cover color made ready for the card: same hue and nearly the same saturation (so it really
+ * looks like the cover), only pulled out of the extremes so the text stays readable.
+ */
+private fun cardReadyColor(color: Color): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(color.toArgb(), hsl)
-    hsl[1] = hsl[1].coerceAtLeast(0.42f)
-    hsl[2] = lightness
+    if (hsl[1] > 0.1f) hsl[1] = hsl[1].coerceAtMost(0.9f)
+    hsl[2] = hsl[2].coerceIn(0.22f, 0.66f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
