@@ -334,12 +334,20 @@ class ResonancePlaybackService : MediaSessionService() {
     }
 
     private fun updateWidgetProgress(player: Player) {
-        WidgetUpdater.updateProgress(
-            context = applicationContext,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = resolveDurationMs(player),
-            isPlaying = player.isPlaying,
-        )
+        // Read the player on the main thread, build and send the widget update in the background
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val durationMs = resolveDurationMs(player)
+        val isPlaying = player.isPlaying
+        serviceScope.launch(Dispatchers.Default) {
+            runCatching {
+                WidgetUpdater.updateProgress(
+                    context = applicationContext,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                )
+            }
+        }
     }
 
     private fun startListeningTicker() {
