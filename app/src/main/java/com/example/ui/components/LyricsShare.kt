@@ -1,16 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.ui.res.painterResource
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.Image
-import com.example.R
-import androidx.core.graphics.ColorUtils
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.Font
-import androidx.compose.foundation.horizontalScroll
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -20,9 +9,14 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,20 +33,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,13 +70,21 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
+import com.example.R
 import com.example.data.model.Song
 import java.io.File
 import java.io.FileOutputStream
@@ -96,7 +105,11 @@ const val MAX_SHARED_LYRIC_LINES = 6
 private const val INSTAGRAM_PACKAGE = "com.instagram.android"
 private const val WHATSAPP_PACKAGE = "com.whatsapp"
 
-/** Bottom sheet with a preview of the lyrics card, a few color choices and the share targets. */
+private const val CARD_STYLE_SOLID = 0
+private const val CARD_STYLE_GRADIENT = 1
+private const val CARD_STYLE_EDITORIAL = 2
+
+/** Bottom sheet with a preview of the lyrics card, color/style/alignment choices, copy, and share targets. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LyricsShareSheet(
@@ -106,6 +119,7 @@ fun LyricsShareSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val graphicsLayer = rememberGraphicsLayer()
 
@@ -116,6 +130,9 @@ fun LyricsShareSheet(
         (fromCover + listOf(Color(0xFF121214), Color(0xFFF1EFE9))).distinct()
     }
     var cardColor by remember(palette) { mutableStateOf(palette.first()) }
+    var cardStyle by remember { mutableIntStateOf(CARD_STYLE_SOLID) }
+    var centeredText by remember { mutableStateOf(false) }
+
     val shownColor by animateColorAsState(
         targetValue = cardColor,
         animationSpec = tween(durationMillis = 320),
@@ -152,7 +169,7 @@ fun LyricsShareSheet(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
                 "Share lyrics",
@@ -168,7 +185,7 @@ fun LyricsShareSheet(
                     .background(
                         Brush.verticalGradient(listOf(darker(shownColor, 0.35f), darker(shownColor, 0.75f))),
                     )
-                    .padding(vertical = 30.dp),
+                    .padding(vertical = 28.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -187,51 +204,89 @@ fun LyricsShareSheet(
                         }
                         .testTag("lyrics_share_card"),
                 ) {
-                    LyricsShareCard(song = song, lines = lines, background = shownColor)
+                    LyricsShareCard(
+                        song = song,
+                        lines = lines,
+                        background = shownColor,
+                        cardStyle = cardStyle,
+                        centered = centeredText,
+                    )
                 }
             }
-            Text(
-                "Tap the card to change its color",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
-            // Color choices
+            // Color choices + quick style & alignment pills
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 palette.forEach { color ->
                     val selected = color == cardColor
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .background(color)
-                            .border(
-                                width = if (selected) 3.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.2f),
-                                shape = CircleShape,
-                            )
-                            .clickable { cardColor = color },
+                            .clickable { cardColor = color }
+                            .padding(4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (selected) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = readableOn(color),
-                                modifier = Modifier.size(18.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Selected color",
+                                    tint = readableOn(color),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Share targets
+            // Card appearance pills: Style (Solid / Gradient / Dark) and Align (Left / Center)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val styleName = when (cardStyle) {
+                    CARD_STYLE_GRADIENT -> "Gradient"
+                    CARD_STYLE_EDITORIAL -> "Dark glass"
+                    else -> "Solid"
+                }
+                ShareOptionPill(
+                    label = "Style: $styleName",
+                    icon = Icons.Rounded.Palette,
+                    testTag = "share_style_toggle",
+                ) {
+                    cardStyle = (cardStyle + 1) % 3
+                }
+                ShareOptionPill(
+                    label = if (centeredText) "Centered" else "Left",
+                    icon = if (centeredText) Icons.Rounded.FormatAlignCenter else Icons.AutoMirrored.Rounded.FormatAlignLeft,
+                    testTag = "share_align_toggle",
+                ) {
+                    centeredText = !centeredText
+                }
+            }
+
+            // Share & Copy targets
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             ) {
                 ShareTarget(
                     label = "Instagram",
@@ -265,6 +320,16 @@ fun LyricsShareSheet(
                     }
                 }
                 ShareTarget(
+                    label = "Copy",
+                    icon = Icons.Rounded.ContentCopy,
+                    background = Brush.linearGradient(listOf(Color(0xFF3A3A42), Color(0xFF26262B))),
+                    testTag = "share_copy",
+                ) {
+                    val text = lines.joinToString("\n") + "\n— ${song.title}, ${song.artist}"
+                    clipboard.setText(AnnotatedString(text))
+                    Toast.makeText(context, "Quote copied", Toast.LENGTH_SHORT).show()
+                }
+                ShareTarget(
                     label = "More",
                     icon = Icons.Rounded.Share,
                     background = Brush.linearGradient(listOf(Color(0xFF3A3A42), Color(0xFF26262B))),
@@ -281,9 +346,33 @@ fun LyricsShareSheet(
     }
 }
 
+@Composable
+private fun ShareOptionPill(
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+    }
+}
+
 /**
- * Spotify-like card: flat cover color, small cover with song and artist, the lines in heavy
- * type (black on light colors, white on dark ones) and the app logo at the bottom.
+ * Spotify-like card: cover-tinted solid, ambient gradient, or editorial dark glass with cover,
+ * heavy Plus Jakarta Sans lyrics, and Resonance watermark.
  */
 @Composable
 fun LyricsShareCard(
@@ -291,13 +380,44 @@ fun LyricsShareCard(
     lines: List<String>,
     background: Color,
     modifier: Modifier = Modifier,
+    cardStyle: Int = CARD_STYLE_SOLID,
+    centered: Boolean = false,
 ) {
-    val textColor = readableOn(background)
+    val cardBrush = remember(background, cardStyle) {
+        when (cardStyle) {
+            CARD_STYLE_GRADIENT -> Brush.verticalGradient(
+                listOf(
+                    background,
+                    darker(background, 0.42f),
+                ),
+            )
+            CARD_STYLE_EDITORIAL -> Brush.verticalGradient(
+                listOf(
+                    background.copy(alpha = 0.28f).compositeOver(Color(0xFF141418)),
+                    Color(0xFF0D0D11),
+                ),
+            )
+            else -> Brush.verticalGradient(listOf(background, background))
+        }
+    }
+    val effectiveLuminance = when (cardStyle) {
+        CARD_STYLE_EDITORIAL -> Color(0xFF121216)
+        CARD_STYLE_GRADIENT -> darker(background, 0.20f)
+        else -> background
+    }
+    val textColor = readableOn(effectiveLuminance)
     Column(
         modifier = modifier
             .width(300.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(background)
+            .background(cardBrush)
+            .then(
+                if (cardStyle == CARD_STYLE_EDITORIAL) {
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                } else {
+                    Modifier
+                },
+            )
             .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -342,11 +462,18 @@ fun LyricsShareCard(
                 fontSize = 24.sp,
                 lineHeight = 30.sp,
                 letterSpacing = (-0.5).sp,
-                modifier = Modifier.padding(bottom = 6.dp),
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
             )
         }
         Spacer(modifier = Modifier.height(22.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
+        ) {
             // App logo (the launcher icon: lime disc with equalizer bars)
             Box(
                 modifier = Modifier.size(22.dp),

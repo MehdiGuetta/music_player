@@ -17,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -46,9 +47,12 @@ import com.example.playback.PlaybackPositionState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.FullScreenLyrics
 import com.example.ui.components.LocalOpenSongMenu
+import com.example.ui.components.LyricsPreviewCard
 import com.example.ui.components.SongRowItem
 import com.example.ui.components.formatDuration
+import com.example.ui.components.formatLrcTimestamp
 import com.example.ui.components.formatSleepTimerRemaining
+import com.example.ui.components.shiftLrcTimestamps
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SearchTab
@@ -1004,48 +1008,177 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(45_000L, seekedTo)
 
-        // Full dock size initially
-        val fullDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        val fullPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        // Starts in compact mini dock mode
+        val miniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        val miniPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        composeRule.onNodeWithTag("lyrics_find_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_text_size_button").assertIsDisplayed()
 
-        // Tap resizer -> Compact dock
+        // Tap resizer -> expands to Full dock
         composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
         composeRule.waitForIdle()
-        val compactDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        val compactPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
-        assertTrue(compactDockHeight < fullDockHeight)
-        assertTrue(compactPlayHeight < fullPlayHeight)
+        val fullDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        val fullPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        assertTrue(fullDockHeight > miniDockHeight)
+        assertTrue(fullPlayHeight > miniPlayHeight)
 
-        // Play/Pause button still works in Compact mode
+        // Play/Pause button still works in Full mode
         composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
         composeRule.waitForIdle()
         assertEquals(1, playPauseToggles)
 
-        // Tap resizer -> Mini bar mode
+        // Tap resizer -> returns to Mini bar mode
         composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
         composeRule.waitForIdle()
-        val miniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        val miniPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
-        assertTrue(miniDockHeight < compactDockHeight)
-        assertTrue(miniPlayHeight < compactPlayHeight)
+        val returnedMiniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertEquals(miniDockHeight.value, returnedMiniDockHeight.value, 1f)
 
         // Play/Pause button still works in Mini mode
         composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
         composeRule.waitForIdle()
         assertEquals(2, playPauseToggles)
 
-        // Tap resizer -> expands back to Full mode
-        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
-        composeRule.waitForIdle()
-        val restoredPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
-        assertEquals(fullPlayHeight.value, restoredPlayHeight.value, 1f)
-
-        // Vertical drag down on resizer shrinks dock below full height
+        // Vertical drag down on resizer shrinks dock to hidden pill state
         composeRule.onNodeWithTag("lyrics_controls_resizer").performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 350f)
         }
         composeRule.waitForIdle()
-        val draggedDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        assertTrue(draggedDockHeight < fullDockHeight)
+        val hiddenDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertTrue(hiddenDockHeight < miniDockHeight)
+    }
+
+    @Test
+    fun `lrc timestamp formatter and shifter clamp at zero`() {
+        assertEquals("[01:23.45]", formatLrcTimestamp(83_450L))
+        assertEquals("[00:00.00]", formatLrcTimestamp(-500L))
+        val raw = "[00:01.00] Intro line\n[00:10.50] Next line"
+        assertEquals("[00:01.50] Intro line\n[00:11.00] Next line", shiftLrcTimestamps(raw, 500L))
+        assertEquals("[00:00.00] Intro line\n[00:09.00] Next line", shiftLrcTimestamps(raw, -1_500L))
+    }
+
+    @Test
+    fun `lyrics preview card shows synced badge, edit pill, and action callbacks`() {
+        val synced = listOf(
+            LyricLine(timestampMs = 1_000L, text = "First preview line"),
+            LyricLine(timestampMs = 5_000L, text = "Second preview line"),
+        )
+        val positionFlow = MutableStateFlow(
+            PlaybackPositionState(currentPositionMs = 2_000L, durationMs = 120_000L),
+        )
+        var openedFull = 0
+        var openedEdit = 0
+        var openedTools = 0
+
+        composeRule.setContent {
+            ResonanceTheme {
+                LyricsPreviewCard(
+                    lyricsState = LyricsUiState(songId = "p_1", syncedLines = synced),
+                    positionStateFlow = positionFlow,
+                    coverColor = null,
+                    onShowLyrics = { openedFull++ },
+                    onFindLyrics = { openedTools++ },
+                    onEditLyrics = { openedEdit++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lyrics_preview_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Synced").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_preview_tools_button").performClick()
+        composeRule.onNodeWithTag("lyrics_preview_edit_button").performClick()
+        composeRule.onNodeWithTag("lyrics_preview_button").performClick()
+        assertEquals(1, openedTools)
+        assertEquals(1, openedEdit)
+        assertEquals(1, openedFull)
+    }
+
+    @Test
+    fun `full screen lyrics handles skipping to a loading next song without crashing`() {
+        val firstSong = Song(
+            id = "skip_1",
+            title = "You Need Me",
+            artist = "Ed Sheeran",
+            album = "+",
+            durationMs = 220_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+        )
+        val secondSong = Song(
+            id = "skip_2",
+            title = "The A Team",
+            artist = "Ed Sheeran",
+            album = "+",
+            durationMs = 258_000L,
+            dateAddedSec = 90L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+        )
+        val currentSongState = mutableStateOf(firstSong)
+        val lyricsState = mutableStateOf(
+            LyricsUiState(
+                songId = firstSong.id,
+                syncedLines = listOf(
+                    LyricLine(timestampMs = 11_000L, text = "Now, I'm in town, break it down"),
+                    LyricLine(timestampMs = 18_000L, text = "Playing a different show every night"),
+                ),
+            ),
+        )
+        val positionFlow = MutableStateFlow(
+            PlaybackPositionState(currentPositionMs = 0L, durationMs = firstSong.durationMs),
+        )
+
+        composeRule.setContent {
+            ResonanceTheme {
+                FullScreenLyrics(
+                    song = currentSongState.value,
+                    lyricsState = lyricsState.value,
+                    positionStateFlow = positionFlow,
+                    isPlaying = false,
+                    isFavorite = false,
+                    backgroundColor = null,
+                    onSeekTo = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {
+                        currentSongState.value = secondSong
+                        lyricsState.value = LyricsUiState(
+                            songId = secondSong.id,
+                            isLoading = true,
+                            syncedLines = emptyList(),
+                        )
+                        positionFlow.value = PlaybackPositionState(
+                            currentPositionMs = 0L,
+                            durationMs = secondSong.durationMs,
+                        )
+                    },
+                    onSkipPrevious = {},
+                    onToggleFavorite = {},
+                    onClose = {},
+                    onOpenLyricsTools = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lyrics_intro_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_next_button").performClick()
+        composeRule.mainClock.advanceTimeBy(160L)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("full_screen_lyrics").assertIsDisplayed()
+        composeRule.onNodeWithText("The A Team").assertIsDisplayed()
+
+        // Emit synced lyrics for the next song after loading completes
+        lyricsState.value = LyricsUiState(
+            songId = secondSong.id,
+            syncedLines = listOf(
+                LyricLine(timestampMs = 12_000L, text = "White lips, pale face"),
+            ),
+        )
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("White lips, pale face").assertIsDisplayed()
     }
 }

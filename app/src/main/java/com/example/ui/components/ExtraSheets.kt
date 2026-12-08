@@ -1,9 +1,17 @@
 package com.example.ui.components
 
-import androidx.compose.runtime.compositionLocalOf
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,12 +21,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,9 +49,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,24 +63,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.example.data.model.LrcParser
 import com.example.data.model.Song
 import com.example.data.remote.LrcLibTrackDto
 import com.example.data.repository.LibraryExtrasRepository
+import com.example.playback.PlaybackPositionState
 import com.example.ui.LyricsSearchState
+import com.example.ui.LyricsUiState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
 // ---------- App-wide hooks provided by ResonanceApp ----------
@@ -276,6 +299,8 @@ fun SettingSwitchRow(
 
 // ---------- Lyrics tools: timing offset + pick another match ----------
 
+private val QUERY_PARENS_REGEX = Regex("""\s*[\(\[].*?[\)\]]""")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LyricsToolsSheet(
@@ -286,8 +311,19 @@ fun LyricsToolsSheet(
     onSearch: (String) -> Unit,
     onChoose: (LrcLibTrackDto) -> Unit,
     onDismiss: () -> Unit,
+    currentLyricsState: LyricsUiState? = null,
+    positionStateFlow: StateFlow<PlaybackPositionState>? = null,
 ) {
     var query by remember(song.id) { mutableStateOf("${song.artist} ${song.title}") }
+    val cleanTitle = remember(song.title) { song.title.replace(QUERY_PARENS_REGEX, "").trim() }
+    val cleanArtist = remember(song.artist) { song.artist.replace(QUERY_PARENS_REGEX, "").trim() }
+    val quickQueries = remember(song.id, cleanTitle, cleanArtist) {
+        listOfNotNull(
+            "$cleanArtist $cleanTitle".takeIf { it.isNotBlank() },
+            cleanTitle.takeIf { it.isNotBlank() },
+        ).distinct()
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -296,90 +332,228 @@ fun LyricsToolsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 24.dp)
+                .testTag("lyrics_tools_sheet"),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Lyrics", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
+            Text(
+                "Lyrics timing & matches",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+            )
 
-            // Timing offset
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Timing",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
+            // Timing offset calibration card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    OutlinedButton(onClick = { onOffsetChange(offsetMs - 500L) }, shape = CircleShape) {
-                        Text("− 0.5 s")
-                    }
                     Text(
-                        text = formatOffset(offsetMs),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
+                        "Timing sync",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
-                    OutlinedButton(onClick = { onOffsetChange(offsetMs + 500L) }, shape = CircleShape) {
-                        Text("+ 0.5 s")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = formatOffset(offsetMs),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("lyrics_offset_value"),
+                        )
+                        if (offsetMs != 0L) {
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .clickable { onOffsetChange(0L) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("lyrics_offset_reset"),
+                            )
+                        }
                     }
                 }
+
+                // Live current-line preview while adjusting offset
+                if (currentLyricsState != null && currentLyricsState.syncedLines.isNotEmpty() && positionStateFlow != null) {
+                    val pos by positionStateFlow.collectAsStateWithLifecycle()
+                    val activeLine by remember(currentLyricsState.syncedLines, pos.currentPositionMs) {
+                        derivedStateOf {
+                            val idx = LrcParser.findActiveLineIndex(
+                                currentLyricsState.syncedLines,
+                                pos.currentPositionMs,
+                            )
+                            if (idx >= 0) currentLyricsState.syncedLines[idx].text else "Intro"
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = formatDuration(pos.currentPositionMs),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = activeLine.ifBlank { "•  •  •" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OffsetStepButton("−0.5s", Modifier.weight(1f).testTag("lyrics_offset_minus_500")) {
+                        onOffsetChange(offsetMs - 500L)
+                    }
+                    OffsetStepButton("−0.1s", Modifier.weight(1f).testTag("lyrics_offset_minus_100")) {
+                        onOffsetChange(offsetMs - 100L)
+                    }
+                    OffsetStepButton("+0.1s", Modifier.weight(1f).testTag("lyrics_offset_plus_100")) {
+                        onOffsetChange(offsetMs + 100L)
+                    }
+                    OffsetStepButton("+0.5s", Modifier.weight(1f).testTag("lyrics_offset_plus_500")) {
+                        onOffsetChange(offsetMs + 500L)
+                    }
+                }
+
                 Text(
-                    "Use + if the lyrics show up too early, − if they show up too late.",
+                    "Use + if lyrics appear too early, − if they appear too late.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (offsetMs != 0L) {
-                    TextButton(onClick = { onOffsetChange(0L) }) { Text("Reset timing") }
-                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Pick another match
-            Text(
-                "Wrong lyrics? Pick another match",
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-            )
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                trailingIcon = {
-                    IconButton(onClick = { onSearch(query) }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search lyrics")
+            // Pick another match from LRCLIB
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Search LRCLIB matches",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_tools_search_input"),
+                    shape = RoundedCornerShape(20.dp),
+                    placeholder = { Text("Artist and song title…") },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { onSearch(query) },
+                            modifier = Modifier.testTag("lyrics_tools_search_button"),
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = "Search lyrics")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    quickQueries.forEachIndexed { idx, suggestion ->
+                        Text(
+                            text = if (idx == 0) "Clean: $suggestion" else "Title: $suggestion",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable {
+                                    query = suggestion
+                                    onSearch(suggestion)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
                     }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
-            )
+                }
+            }
 
             when {
                 searchState.isLoading -> Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                }
+                !searchState.searched -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Search online for alternative synced or plain lyrics.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Button(
+                        onClick = { onSearch(query) },
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("lyrics_tools_quick_search_cta"),
+                    ) {
+                        Text("Search", fontWeight = FontWeight.Bold)
+                    }
                 }
                 searchState.searched && searchState.results.isEmpty() -> Text(
-                    "No lyrics found for that search.",
+                    "No lyrics found for that search. Try a shorter title above.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 searchState.results.isNotEmpty() -> LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .heightIn(max = 340.dp)
+                        .testTag("lyrics_tools_results_list"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(searchState.results, key = { it.id ?: it.hashCode().toLong() }) { candidate ->
+                    itemsIndexed(
+                        searchState.results,
+                        key = { index, it -> it.id ?: (it.hashCode().toLong() * 31 + index) },
+                    ) { index, candidate ->
                         LyricsCandidateRow(
                             candidate = candidate,
                             songDurationSec = song.durationMs / 1000.0,
+                            index = index,
                             onClick = {
                                 onChoose(candidate)
                                 onDismiss()
@@ -393,42 +567,171 @@ fun LyricsToolsSheet(
 }
 
 @Composable
-private fun LyricsCandidateRow(
-    candidate: LrcLibTrackDto,
-    songDurationSec: Double,
+private fun OffsetStepButton(
+    label: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val durationDiff = candidate.duration?.let { abs(it - songDurationSec) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = candidate.trackName ?: "Unknown title",
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val details = listOfNotNull(
-            candidate.artistName,
-            candidate.albumName,
-            if (!candidate.syncedLyrics.isNullOrBlank()) "Synced" else "Plain text",
-            durationDiff?.let { if (it < 3) "Same length" else "${it.roundToInt()} s off" },
-        ).joinToString(" · ")
-        Text(
-            text = details,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+@Composable
+private fun LyricsCandidateRow(
+    candidate: LrcLibTrackDto,
+    songDurationSec: Double,
+    index: Int,
+    onClick: () -> Unit,
+) {
+    val isSynced = !candidate.syncedLyrics.isNullOrBlank()
+    val durationDiff = candidate.duration?.let { abs(it - songDurationSec) }
+    var expanded by remember(candidate.id, index) { mutableStateOf(false) }
+
+    val previewLines = remember(candidate.id, candidate.syncedLyrics, candidate.plainLyrics) {
+        val synced = candidate.syncedLyrics?.takeIf { it.isNotBlank() }?.let { raw ->
+            LrcParser.parse(raw).map { it.text }.filter { it.isNotBlank() }
+        }
+        if (!synced.isNullOrEmpty()) {
+            synced
+        } else {
+            candidate.plainLyrics.orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toList()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("lyrics_candidate_card_$index"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = candidate.trackName ?: "Unknown title",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(candidate.artistName, candidate.albumName).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (previewLines.isNotEmpty()) {
+                IconButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("lyrics_candidate_preview_$index"),
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Hide preview" else "Preview lyrics",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (isSynced) "SYNCED" else "PLAIN",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = if (isSynced) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (isSynced) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+            if (previewLines.isNotEmpty()) {
+                Text(
+                    text = "${previewLines.size} lines",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            durationDiff?.let { diff ->
+                Text(
+                    text = if (diff < 2.5) "· Exact length" else "· ${diff.roundToInt()}s diff",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (diff < 2.5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                previewLines.take(5).forEach { snippetLine ->
+                    Text(
+                        text = snippetLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (previewLines.size > 5) {
+                    Text(
+                        text = "… +${previewLines.size - 5} more lines · Tap card to apply",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun formatOffset(offsetMs: Long): String {
-    if (offsetMs == 0L) return "In sync (0 s)"
+    if (offsetMs == 0L) return "In sync (0.0 s)"
     val seconds = offsetMs / 1000.0
     val sign = if (offsetMs > 0) "+" else ""
     return "$sign${"%.1f".format(seconds)} s"

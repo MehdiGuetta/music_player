@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 private val LyricsLineTextStyle = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = LyricsFont,
     fontWeight = FontWeight.ExtraBold,
     fontSize = 27.sp,
     lineHeight = 35.sp,

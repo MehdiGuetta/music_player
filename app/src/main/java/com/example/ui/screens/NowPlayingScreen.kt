@@ -621,6 +621,18 @@ fun NowPlayingScreen(
                         coverColor = artworkColor,
                         onShowLyrics = { showLyrics = true },
                         onFindLyrics = { showLyricsTools = true },
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        onEditLyrics = if (onSaveLyrics != null) {
+                            {
+                                if (onLoadLyricsText != null) {
+                                    onLoadLyricsText(song.id) { text -> editLyricsText = text }
+                                } else {
+                                    editLyricsText = ""
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -647,6 +659,7 @@ fun NowPlayingScreen(
                     onToggleFavorite = onToggleFavorite,
                     onClose = { showLyrics = false },
                     onOpenLyricsTools = { showLyricsTools = true },
+                    lyricsOffsetMs = lyricsOffsetMs,
                     onEditLyrics = if (onSaveLyrics != null) {
                         {
                             if (onLoadLyricsText != null) {
@@ -757,6 +770,8 @@ fun NowPlayingScreen(
             onSearch = onSearchLyrics,
             onChoose = onChooseLyrics,
             onDismiss = { showLyricsTools = false },
+            currentLyricsState = lyricsState,
+            positionStateFlow = positionStateFlow,
         )
     }
 
@@ -778,6 +793,7 @@ fun NowPlayingScreen(
             initialText = initial,
             onSave = { text -> onSaveLyrics?.invoke(song.id, text) },
             onDismiss = { editLyricsText = null },
+            currentPositionMs = { positionStateFlow.value.currentPositionMs },
         )
     }
 
