@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.widget.Toast
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
@@ -1494,6 +1493,7 @@ fun FullScreenLyrics(
 }
 
 private const val DOCK_FULL = 0
+private const val DOCK_MINI = 1
 private const val DOCK_HIDDEN = 2
 
 /**
@@ -1516,8 +1516,8 @@ private fun LyricsControlsDock(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    // Two states only: full controls, or closed (just a small "Controls" pill)
-    var dockMode by rememberSaveable { mutableIntStateOf(DOCK_FULL) }
+    // Opens as the slim row; drag up or tap the handle for the full controls
+    var dockMode by rememberSaveable { mutableIntStateOf(DOCK_MINI) }
     val dragOffset = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
     val switchDistancePx = with(density) { 40.dp.toPx() }
@@ -1525,8 +1525,8 @@ private fun LyricsControlsDock(
     fun settle(velocityY: Float) {
         val drag = dragOffset.value
         dockMode = when {
-            drag > switchDistancePx || velocityY > 1100f -> DOCK_HIDDEN
-            drag < -switchDistancePx || velocityY < -1100f -> DOCK_FULL
+            drag > switchDistancePx || velocityY > 1100f -> (dockMode + 1).coerceAtMost(DOCK_HIDDEN)
+            drag < -switchDistancePx || velocityY < -1100f -> (dockMode - 1).coerceAtLeast(DOCK_FULL)
             else -> dockMode
         }
         scope.launch {
@@ -1620,14 +1620,17 @@ private fun LyricsControlsDock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    // Tap closes the controls completely; tap again opens them full size
-                    dockMode = if (dockMode == DOCK_HIDDEN) DOCK_FULL else DOCK_HIDDEN
+                    // Tap switches slim <-> full (drag down to hide); when hidden, tap brings back the slim row
+                    dockMode = when (dockMode) {
+                        DOCK_MINI -> DOCK_FULL
+                        else -> DOCK_MINI
+                    }
                 }
                 .semantics {
-                    contentDescription = if (dockMode == DOCK_HIDDEN) {
-                        "Show playback controls"
-                    } else {
-                        "Hide playback controls. Tap or drag down"
+                    contentDescription = when (dockMode) {
+                        DOCK_FULL -> "Playback controls, full. Tap or drag down to make them smaller"
+                        DOCK_MINI -> "Playback controls, small. Tap or drag up to enlarge, drag down to hide"
+                        else -> "Show playback controls"
                     }
                 }
                 .testTag("lyrics_controls_resizer"),
@@ -1647,44 +1650,13 @@ private fun LyricsControlsDock(
                 animationSpec = tween(180),
                 label = "dock_handle_alpha",
             )
-            Crossfade(
-                targetState = hidden,
-                animationSpec = tween(durationMillis = 200, easing = Motion.Standard),
-                label = "dock_handle_kind",
-            ) { isHidden ->
-                if (isHidden) {
-                    // Closed: a clear "Controls" pill to bring them back
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF0A0A0E).copy(alpha = 0.82f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Rounded.KeyboardArrowUp,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            "Controls",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .width(pillWidth)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = pillAlpha)),
-                    )
-                }
-            }
+            Box(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = pillAlpha)),
+            )
         }
 
         AnimatedContent(
@@ -1773,6 +1745,54 @@ private fun LyricsControlsDock(
                                 modifier = Modifier.size(22.dp),
                             )
                         }
+                    }
+                }
+
+                DOCK_MINI -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Play/pause sits at the side, away from the handle, so it is not hit by accident
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(onClick = onTogglePlayPause)
+                            .testTag("lyrics_play_pause_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.Black,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        LyricsSeekBar(
+                            progress = sliderValue,
+                            onProgressChange = onScrub,
+                            onProgressChangeFinished = onScrubEnd,
+                            trackHeight = 4.dp,
+                            thumbRadius = 6.dp,
+                            touchHeight = 24.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(formatDuration(displayPositionMs), color = Color.White.copy(alpha = 0.7f), style = TimecodeTextStyle)
+                            Text(formatDuration(positionState.durationMs), color = Color.White.copy(alpha = 0.7f), style = TimecodeTextStyle)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(onClick = onSkipNext, modifier = Modifier.size(46.dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                 }
 
