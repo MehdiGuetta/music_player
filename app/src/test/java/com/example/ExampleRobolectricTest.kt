@@ -1008,43 +1008,39 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(45_000L, seekedTo)
 
-        // Starts in compact mini dock mode
-        val miniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        val miniPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
+        // Starts with the full controls
+        val fullDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
         composeRule.onNodeWithTag("lyrics_find_button").assertIsDisplayed()
         composeRule.onNodeWithTag("lyrics_text_size_button").assertIsDisplayed()
 
-        // Tap resizer -> expands to Full dock
-        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
-        composeRule.waitForIdle()
-        val fullDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        val fullPlayHeight = composeRule.onNodeWithTag("lyrics_play_pause_button").getUnclippedBoundsInRoot().height
-        assertTrue(fullDockHeight > miniDockHeight)
-        assertTrue(fullPlayHeight > miniPlayHeight)
-
-        // Play/Pause button still works in Full mode
+        // Play/Pause works in full mode
         composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
         composeRule.waitForIdle()
         assertEquals(1, playPauseToggles)
 
-        // Tap resizer -> returns to Mini bar mode
+        // Tap handle -> controls close completely (only the "Controls" pill stays)
         composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
         composeRule.waitForIdle()
-        val returnedMiniDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        assertEquals(miniDockHeight.value, returnedMiniDockHeight.value, 1f)
+        val hiddenDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertTrue(hiddenDockHeight < fullDockHeight)
+        composeRule.onNodeWithTag("lyrics_dock_hidden_hint").assertIsDisplayed()
 
-        // Play/Pause button still works in Mini mode
+        // Tap "Controls" -> opens full size again (no middle size)
+        composeRule.onNodeWithTag("lyrics_controls_resizer").performClick()
+        composeRule.waitForIdle()
+        val reopenedDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertEquals(fullDockHeight.value, reopenedDockHeight.value, 1f)
         composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
         composeRule.waitForIdle()
         assertEquals(2, playPauseToggles)
 
-        // Vertical drag down on resizer shrinks dock to hidden pill state
+        // Drag down on the handle closes the controls
         composeRule.onNodeWithTag("lyrics_controls_resizer").performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 350f)
         }
         composeRule.waitForIdle()
-        val hiddenDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
-        assertTrue(hiddenDockHeight < miniDockHeight)
+        val draggedDockHeight = composeRule.onNodeWithTag("lyrics_playback_dock").getUnclippedBoundsInRoot().height
+        assertTrue(draggedDockHeight < fullDockHeight)
     }
 
     @Test
