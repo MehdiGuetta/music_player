@@ -47,6 +47,8 @@ data class PlaybackUiState(
     val queue: List<Song> = emptyList(),
     val queueItems: List<QueueSongItem> = emptyList(),
     val currentQueueIndex: Int = -1,
+    /** Queue positions that will play after the current song, in play order (follows shuffle). */
+    val upNextIndices: List<Int> = emptyList(),
     val isPlaying: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
@@ -367,6 +369,25 @@ class PlaybackController(
         _uiState.update { it.copy(playbackPitch = clamped) }
     }
 
+    /** Removes everything that would play after the current song; the current song keeps playing. */
+    fun clearUpcoming() {
+        val controller = mediaController ?: return
+        val current = controller.currentMediaItemIndex
+        if (current !in 0 until controller.mediaItemCount) return
+        if (!controller.shuffleModeEnabled) {
+            if (current + 1 < controller.mediaItemCount) {
+                controller.removeMediaItems(current + 1, controller.mediaItemCount)
+            }
+        } else {
+            _uiState.value.upNextIndices
+                .filter { it in 0 until controller.mediaItemCount && it != current }
+                .sortedDescending()
+                .forEach { controller.removeMediaItem(it) }
+        }
+        syncFromPlayer(controller)
+        persistSnapshotNow()
+    }
+
     fun clearQueue() {
         val controller = mediaController ?: return
         controller.stop()
@@ -533,6 +554,17 @@ class PlaybackController(
             ?.takeIf { it in 0 until player.mediaItemCount }
             ?.let { librarySongsById[player.getMediaItemAt(it).mediaId] }
         val currentIdx = player.currentMediaItemIndex.takeIf { it in resolvedQueueItems.indices } ?: -1
+        // What plays next, in the real order (shuffle included), up to the end of the queue
+        val upNext = ArrayList<Int>()
+        val timeline = player.currentTimeline
+        if (currentIdx >= 0 && !timeline.isEmpty) {
+            var i = timeline.getNextWindowIndex(currentIdx, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            while (i != C.INDEX_UNSET && upNext.size < MAX_UP_NEXT) {
+                if (i in resolvedQueueItems.indices) upNext += i
+                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            }
+        }
+        val resolvedUpNext = if (upNext == previous.upNextIndices) previous.upNextIndices else upNext
         val rawDuration = player.duration
         val duration = if (rawDuration > 0L) rawDuration else (resolvedCurrentSong?.durationMs ?: 0L)
         val position = player.currentPosition.coerceIn(0L, duration.coerceAtLeast(0L))
@@ -543,6 +575,7 @@ class PlaybackController(
                 queue = resolvedQueue,
                 queueItems = resolvedQueueItems,
                 currentQueueIndex = currentIdx,
+                upNextIndices = resolvedUpNext,
                 isPlaying = player.isPlaying,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toOption(),
@@ -679,3 +712,6 @@ class PlaybackController(
         RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
     }
 }
+
+/** Longest "Next up" list worked out (the queue can be the whole library). */
+private const val MAX_UP_NEXT = 1000

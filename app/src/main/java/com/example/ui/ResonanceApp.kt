@@ -975,6 +975,7 @@ internal fun ResonanceAppContent(
                         onCollapseNowPlaying()
                         viewModel.clearQueue()
                     },
+                    onClearUpcoming = viewModel::clearUpcoming,
                     onGoToAlbum = { song ->
                         val match = albums.firstOrNull { album -> album.songs.any { it.id == song.id } }
                             ?: albums.firstOrNull { album -> album.name.equals(song.album, ignoreCase = true) }

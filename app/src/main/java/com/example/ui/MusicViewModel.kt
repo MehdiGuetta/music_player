@@ -511,6 +511,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         toast("Queue cleared")
     }
 
+    fun clearUpcoming() {
+        playbackController.clearUpcoming()
+        toast("Up next cleared")
+    }
+
     fun saveQueueAsPlaylist(name: String) {
         val songIds = playbackState.value.queue.map { it.id }
         if (songIds.isEmpty()) return
