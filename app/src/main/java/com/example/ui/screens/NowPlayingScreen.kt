@@ -129,6 +129,7 @@ import com.example.ui.components.LyricsToolsSheet
 import com.example.ui.components.LyricsPreviewCard
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.SaveQueueDialog
+import com.example.ui.components.UpNextCard
 import com.example.ui.components.SongDetailsDialog
 import com.example.ui.components.SongMenuActions
 import com.example.ui.components.SongMenuSheet
@@ -183,6 +184,7 @@ fun NowPlayingScreen(
     onPitchChange: (Float) -> Unit = {},
     onSaveQueue: ((String) -> Unit)? = null,
     onClearQueue: (() -> Unit)? = null,
+    onClearUpcoming: (() -> Unit)? = null,
     onGoToAlbum: ((Song) -> Unit)? = null,
     onGoToArtist: ((Song) -> Unit)? = null,
     onGoToAlbumArtist: ((Song) -> Unit)? = null,
@@ -635,6 +637,15 @@ fun NowPlayingScreen(
                         },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                    // What plays next, with a shortcut to the full queue
+                    Spacer(modifier = Modifier.height(14.dp))
+                    UpNextCard(
+                        queueItems = playbackState.queueItems,
+                        upNextIndices = playbackState.upNextIndices,
+                        onOpenQueue = { showQueueSheet = true },
+                        onJumpToIndex = onJumpToQueueIndex,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -806,6 +817,13 @@ fun NowPlayingScreen(
             onJumpToIndex = onJumpToQueueIndex,
             onMoveItem = onMoveQueueItem,
             onRemoveItem = onRemoveQueueItem,
+            upNextIndices = playbackState.upNextIndices,
+            shuffleEnabled = playbackState.shuffleEnabled,
+            repeatMode = playbackState.repeatMode,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+            onClearUpcoming = onClearUpcoming,
+            onSaveQueue = onSaveQueue?.let { { showSaveQueue = true } },
         )
     }
 }
