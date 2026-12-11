@@ -83,7 +83,7 @@ fun LyricsPreviewCard(
     lyricsOffsetMs: Long = 0L,
     onEditLyrics: (() -> Unit)? = null,
 ) {
-    val base = remember(coverColor) { previewCardColor(coverColor) }
+    val base = remember(coverColor) { lyricsSurfaceColor(coverColor) }
     val animatedBase by animateColorAsState(
         targetValue = base,
         animationSpec = tween(durationMillis = 600, easing = Motion.Standard),
@@ -458,8 +458,11 @@ private suspend fun LazyListState.glideTo(index: Int) {
     animateScrollBy(delta, tween(durationMillis = 600, easing = Motion.Standard))
 }
 
-/** The cover color with its hue kept, set deep enough for white text (like Spotify's card). */
-private fun previewCardColor(cover: Color?): Color {
+/**
+ * The cover color with its hue kept, set deep enough for white text (like Spotify's card).
+ * Shared by the lyrics preview card and the full lyrics screen so both look the same.
+ */
+internal fun lyricsSurfaceColor(cover: Color?): Color {
     if (cover == null) return Color(0xFF3A3A44)
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(cover.toArgb(), hsl)
