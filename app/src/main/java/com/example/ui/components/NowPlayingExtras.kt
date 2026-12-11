@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -240,6 +241,7 @@ class SongMenuActions(
     val onAudioSettings: (() -> Unit)? = null,
     val onDetails: (() -> Unit)? = null,
     val onShare: (() -> Unit)? = null,
+    val onShareClip: (() -> Unit)? = null,
     val onDelete: (() -> Unit)? = null,
 )
 
@@ -282,6 +284,7 @@ fun SongMenuSheet(
         ),
         listOf(
             MenuEntry("Details", Icons.Rounded.Info, actions.onDetails),
+            MenuEntry("Share a clip", Icons.Rounded.ContentCut, actions.onShareClip),
             MenuEntry("Share", Icons.Rounded.Share, actions.onShare),
             MenuEntry("Delete from device", Icons.Rounded.DeleteOutline, actions.onDelete),
         ),

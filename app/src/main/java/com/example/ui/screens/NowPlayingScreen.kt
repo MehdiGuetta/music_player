@@ -130,6 +130,8 @@ import com.example.ui.components.LyricsPreviewCard
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.SaveQueueDialog
 import com.example.ui.components.UpNextCard
+import com.example.ui.components.ClipShareSheet
+import com.example.data.model.LrcParser
 import com.example.ui.components.SongDetailsDialog
 import com.example.ui.components.SongMenuActions
 import com.example.ui.components.SongMenuSheet
@@ -211,6 +213,7 @@ fun NowPlayingScreen(
     var showAudioSheet by remember { mutableStateOf(false) }
     var showLyricsTools by remember { mutableStateOf(false) }
     var showSaveQueue by remember { mutableStateOf(false) }
+    var showClipShare by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     var editLyricsText by remember { mutableStateOf<String?>(null) }
 
@@ -733,9 +736,26 @@ fun NowPlayingScreen(
                     }
                     runCatching { context.startActivity(Intent.createChooser(send, "Share song")) }
                 },
+                onShareClip = { showClipShare = true },
                 onDelete = onDeleteSong?.takeIf { !song.isSample }?.let { { it(song) } },
             ),
             onDismiss = { showMenu = false },
+        )
+    }
+
+    if (showClipShare) {
+        ClipShareSheet(
+            song = song,
+            durationMs = positionStateFlow.value.durationMs.takeIf { it > 0L } ?: song.durationMs,
+            // Start from what is playing right now
+            startHintMs = positionStateFlow.value.currentPositionMs,
+            coverColor = artworkColor,
+            lyricLineAt = { ms ->
+                val lines = lyricsState.syncedLines
+                LrcParser.findActiveLineIndex(lines, ms + 400L).takeIf { it >= 0 }?.let { lines[it].text }
+            },
+            onPauseMain = { if (playbackState.isPlaying) onTogglePlayPause() },
+            onDismiss = { showClipShare = false },
         )
     }
 
