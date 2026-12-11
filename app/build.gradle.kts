@@ -118,6 +118,8 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.common)
+  // Cuts song clips and turns them into story videos for sharing
+  implementation(libs.androidx.media3.transformer)
   implementation(libs.kotlinx.serialization.json)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
