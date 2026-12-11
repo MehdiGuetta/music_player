@@ -19,6 +19,9 @@ import com.example.data.repository.AlbumInfoRepository
 import com.example.data.model.AlbumCandidate
 import com.example.data.model.AlbumInfo
 import com.example.data.model.AlbumInfoSearchState
+import com.example.data.model.applyAlbumInfo
+import com.example.data.model.primaryArtistOf
+import com.example.data.repository.albumSearchQueries
 import com.example.data.repository.applySongOverrides
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.Immutable
@@ -125,8 +128,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _scannedSongs,
         hideShortAudio,
         songOverrides,
-    ) { songs, hideShort, overrides ->
-        applySongOverrides(filterShortAudioSongs(songs, hideShort), overrides)
+        albumInfoRepository.infoFlow,
+    ) { songs, hideShort, overrides, albumDetails ->
+        // Fetched album details fix names, track/disc numbers, year and genre; your own tag
+        // edits are applied last so they always win
+        val fixed = applyAlbumInfo(filterShortAudioSongs(songs, hideShort), albumDetails)
+        applySongOverrides(fixed, overrides)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -393,10 +400,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (trimmed.isBlank()) return
         _albumInfoSearch.value = AlbumInfoSearchState(albumKey = album.key, query = trimmed, isLoading = true)
         viewModelScope.launch {
+            val mainArtist = album.artist.takeUnless { it.equals("Various Artists", ignoreCase = true) }
+                ?: primaryArtistOf(album.songs)
+                ?: ""
             val result = albumInfoRepository.search(
-                query = trimmed,
+                queries = albumSearchQueries(trimmed, album.name, mainArtist),
                 albumName = album.name,
-                artist = album.artist,
+                artist = mainArtist,
                 localSongCount = album.songs.size,
             )
             // Ignore a late answer for a search that has since changed

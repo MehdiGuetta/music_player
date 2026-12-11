@@ -423,6 +423,51 @@ private fun organizeAlbumDiscsByTags(songs: List<Song>): AlbumDiscOrganization {
     )
 }
 
+/**
+ * Who an album is by. Uses the "album artist" tag when the songs agree on one; otherwise the
+ * main artist of most songs ("Ed Sheeran" when some tracks are "Rudimental/Ed Sheeran" or
+ * "feat." collaborations). "Various Artists" only for real compilations.
+ */
+fun albumDisplayArtist(songs: List<Song>): String {
+    if (songs.isEmpty()) return "Unknown Artist"
+    val tagged = songs.mapNotNull { it.albumArtist?.trim()?.takeIf { aa -> aa.isNotBlank() } }
+    val topTag = tagged.groupingBy { it.lowercase() }.eachCount().maxByOrNull { it.value }
+    if (topTag != null && topTag.value * 2 >= songs.size && topTag.key != "various artists") {
+        return tagged.first { it.lowercase() == topTag.key }
+    }
+    val distinct = songs.map { it.artist.trim().ifEmpty { "Unknown Artist" } }.distinctBy { it.lowercase() }
+    if (distinct.size == 1) return distinct.first()
+    return primaryArtistOf(songs) ?: "Various Artists"
+}
+
+/** The artist named on at least 60% of [songs] (counting every name in "A/B", "A & B", "A feat. B"). */
+fun primaryArtistOf(songs: List<Song>): String? {
+    if (songs.isEmpty()) return null
+    // 1) The whole name without "feat." guests ("Simon & Garfunkel", "Tyler, The Creator")
+    val feat = Regex("\\s*[(\\[]?\\b(feat|ft|featuring)\\b\\.?.*$", RegexOption.IGNORE_CASE)
+    val whole = songs.map { it.artist.replace(feat, "").trim() }.filter { it.isNotBlank() }
+    whole.groupingBy { it.lowercase() }.eachCount().maxByOrNull { it.value }?.let { top ->
+        if (top.value * 10 >= songs.size * 6) return whole.first { it.lowercase() == top.key }
+    }
+    // 2) Each name in "A/B", "A; B", "A & B", "A feat. B"
+    val splitter = Regex("\\s*(/|;|&|\\bfeat\\b\\.?|\\bft\\b\\.?|\\bfeaturing\\b)\\s*", RegexOption.IGNORE_CASE)
+    val counts = HashMap<String, Int>()
+    val spelling = HashMap<String, String>()
+    songs.forEach { song ->
+        song.artist.split(splitter)
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("Unknown", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .forEach { name ->
+                val key = name.lowercase()
+                counts[key] = (counts[key] ?: 0) + 1
+                spelling.putIfAbsent(key, name)
+            }
+    }
+    val best = counts.maxByOrNull { it.value } ?: return null
+    return if (best.value * 10 >= songs.size * 6) spelling[best.key] else null
+}
+
 fun groupSongsIntoAlbums(songs: List<Song>): List<AlbumGroup> {
     if (songs.isEmpty()) return emptyList()
     return songs
@@ -433,14 +478,7 @@ fun groupSongsIntoAlbums(songs: List<Song>): List<AlbumGroup> {
             val organization = organizeAlbumDiscs(groupSongs)
             val sortedSongs = organization.sortedSongs
             val albumName = sortedSongs.first().album.trim().ifEmpty { "Unknown Album" }
-            val distinctArtists = sortedSongs
-                .map { it.artist.trim().ifEmpty { "Unknown Artist" } }
-                .distinctBy { it.lowercase() }
-            val displayArtist = if (distinctArtists.size == 1) {
-                distinctArtists.first()
-            } else {
-                "Various Artists"
-            }
+            val displayArtist = albumDisplayArtist(sortedSongs)
             val coverSong = sortedSongs.firstOrNull {
                 it.fallbackDrawableResId != null || it.artworkUri != null
             } ?: sortedSongs.first()

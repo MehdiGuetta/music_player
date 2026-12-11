@@ -5,6 +5,7 @@ import com.example.data.model.AlbumCandidate
 import com.example.data.model.AlbumInfo
 import com.example.data.model.AlbumTrackInfo
 import com.example.data.model.normalizeForMatch
+import com.example.data.model.looseKey
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -66,15 +67,36 @@ class AlbumInfoRepository(context: Context) {
     }
 
     /**
-     * Albums matching [query], best match first. [albumName], [artist] and [localSongCount]
-     * describe the album in the library and are only used to rank the results.
+     * Tries [queries] in order (what you typed first, then simpler versions) and returns the
+     * albums found, best match first. Stops early once a clear match turns up.
+     * [albumName], [artist] and [localSongCount] describe the album in the library and are only
+     * used to rank the results.
      */
     suspend fun search(
-        query: String,
+        queries: List<String>,
         albumName: String,
         artist: String,
         localSongCount: Int,
-    ): Result<List<AlbumCandidate>> = withContext(Dispatchers.IO) {
+    ): Result<List<AlbumCandidate>> {
+        val found = LinkedHashMap<Long, AlbumCandidate>()
+        var lastError: Throwable? = null
+        var anySucceeded = false
+        for (query in queries.distinctBy { it.lowercase() }.take(5)) {
+            val result = searchOnce(query)
+            result.onSuccess { list ->
+                anySucceeded = true
+                list.forEach { found.putIfAbsent(it.collectionId, it) }
+            }.onFailure { lastError = it }
+            val ranked = rank(found.values.toList(), albumName, artist, localSongCount)
+            if (ranked.firstOrNull()?.let { score(it, albumName, artist, localSongCount) >= STRONG_MATCH } == true) {
+                return Result.success(ranked)
+            }
+        }
+        if (!anySucceeded && lastError != null) return Result.failure(lastError!!)
+        return Result.success(rank(found.values.toList(), albumName, artist, localSongCount))
+    }
+
+    private suspend fun searchOnce(query: String): Result<List<AlbumCandidate>> = withContext(Dispatchers.IO) {
         val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
             .addQueryParameter("term", query)
             .addQueryParameter("media", "music")
@@ -100,7 +122,7 @@ class AlbumInfoRepository(context: Context) {
                         artworkUrl = obj.string("artworkUrl100"),
                     )
                 }.distinctBy { it.collectionId }
-                Result.success(rank(candidates, albumName, artist, localSongCount))
+                Result.success(candidates)
             }
         } catch (e: IOException) {
             Result.failure(IOException("No connection. Check your internet and try again.", e))
@@ -183,41 +205,69 @@ class AlbumInfoRepository(context: Context) {
         albumName: String,
         artist: String,
         localSongCount: Int,
-    ): List<AlbumCandidate> {
-        val wantAlbum = normalizeForMatch(albumName)
-        val wantArtist = normalizeForMatch(artist)
-        fun score(candidate: AlbumCandidate): Int {
-            val gotAlbum = normalizeForMatch(candidate.name)
-            val gotArtist = normalizeForMatch(candidate.artist)
-            var score = 0
-            if (wantArtist.isNotBlank()) {
-                score += when {
-                    gotArtist == wantArtist -> 40
-                    gotArtist.contains(wantArtist) || wantArtist.contains(gotArtist) -> 25
-                    else -> 0
-                }
-            }
-            if (wantAlbum.isNotBlank()) {
-                score += when {
-                    gotAlbum == wantAlbum -> 50
-                    gotAlbum.contains(wantAlbum) || wantAlbum.contains(gotAlbum) -> 30
-                    else -> 0
-                }
-            }
-            // Prefer the edition with enough tracks for the songs you have, and the plain one
-            if (localSongCount > 0 && candidate.trackCount >= localSongCount) score += 5
-            if (candidate.name.contains("deluxe", ignoreCase = true) ==
-                albumName.contains("deluxe", ignoreCase = true)
-            ) {
-                score += 3
-            }
-            return score
-        }
-        return candidates
+    ): List<AlbumCandidate> =
+        candidates
             .withIndex()
-            .sortedWith(compareByDescending<IndexedValue<AlbumCandidate>> { score(it.value) }.thenBy { it.index })
+            .sortedWith(
+                compareByDescending<IndexedValue<AlbumCandidate>> { score(it.value, albumName, artist, localSongCount) }
+                    .thenBy { it.index },
+            )
             .map { it.value }
+
+    private fun score(candidate: AlbumCandidate, albumName: String, artist: String, localSongCount: Int): Int {
+        val wantAlbum = normalizeForMatch(albumName)
+        val wantAlbumLoose = looseKey(albumName)
+        val wantArtist = normalizeForMatch(artist)
+        val gotAlbum = normalizeForMatch(candidate.name)
+        val gotAlbumLoose = looseKey(candidate.name)
+        val gotArtist = normalizeForMatch(candidate.artist)
+        var score = 0
+        if (wantArtist.isNotBlank() && gotArtist.isNotBlank()) {
+            score += when {
+                gotArtist == wantArtist -> 40
+                gotArtist.contains(wantArtist) || wantArtist.contains(gotArtist) -> 25
+                else -> 0
+            }
+        }
+        score += when {
+            wantAlbumLoose.isNotBlank() && gotAlbumLoose == wantAlbumLoose -> 55
+            wantAlbum.isNotBlank() && gotAlbum == wantAlbum -> 50
+            wantAlbumLoose.length >= 4 && (gotAlbumLoose.contains(wantAlbumLoose) || wantAlbumLoose.contains(gotAlbumLoose)) -> 32
+            wantAlbum.length >= 3 && (gotAlbum.contains(wantAlbum) || wantAlbum.contains(gotAlbum)) -> 30
+            else -> 0
+        }
+        // Prefer the edition with enough tracks for the songs you have, and the plain one
+        if (localSongCount > 0 && candidate.trackCount >= localSongCount) score += 5
+        if (candidate.name.contains("deluxe", ignoreCase = true) == albumName.contains("deluxe", ignoreCase = true)) {
+            score += 3
+        }
+        return score
     }
+
+    private companion object {
+        /** Album and artist both match: no need to try the simpler searches. */
+        const val STRONG_MATCH = 80
+    }
+}
+
+/**
+ * Searches to try, from the most precise to the broadest: what was typed, then the artist with
+ * the album name in plain words (symbols like "+-=÷×" removed), the album words alone, and
+ * finally all of the artist's albums.
+ */
+fun albumSearchQueries(typed: String, albumName: String, mainArtist: String): List<String> {
+    fun plain(text: String) = text.replace(Regex("[^\\p{L}\\p{N}\\s']+"), " ").replace(Regex("\\s+"), " ").trim()
+    val album = plain(albumName)
+    val albumNoExtras = plain(albumName.replace(Regex("\\(.*?\\)|\\[.*?]|\\s-\\s.*$"), " "))
+    val artist = plain(mainArtist).takeUnless { it.equals("Various Artists", ignoreCase = true) }.orEmpty()
+    return listOf(
+        typed,
+        plain(typed),
+        listOf(artist, album).filter { it.isNotBlank() }.joinToString(" "),
+        listOf(artist, albumNoExtras).filter { it.isNotBlank() }.joinToString(" "),
+        album,
+        artist,
+    ).map { it.trim() }.filter { it.length >= 2 }.distinctBy { it.lowercase() }
 }
 
 private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
