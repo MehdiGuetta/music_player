@@ -15,6 +15,10 @@ import com.example.CrashLogger
 import com.example.data.local.SongOverrideEntity
 import com.example.data.remote.LrcLibTrackDto
 import com.example.data.repository.LibraryExtrasRepository
+import com.example.data.repository.AlbumInfoRepository
+import com.example.data.model.AlbumCandidate
+import com.example.data.model.AlbumInfo
+import com.example.data.model.AlbumInfoSearchState
 import com.example.data.repository.applySongOverrides
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.Immutable
@@ -48,6 +52,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -83,6 +88,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val preferencesRepository = PlaybackPreferencesRepository(application)
     private val musicRepository = MusicRepository(application, database.musicDao())
     private val extrasRepository = LibraryExtrasRepository(application, database.musicDao())
+    private val albumInfoRepository = AlbumInfoRepository(application)
     private val audioEffectsManager = AudioEffectsManager.getInstance(application)
     val playbackController = PlaybackController(application, preferencesRepository)
 
@@ -372,6 +378,63 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLyricsOffsetForSong(songId: String, offsetMs: Long) {
         viewModelScope.launch { extrasRepository.setLyricsOffset(songId, offsetMs) }
+    }
+
+    // ---------- Exact album details (iTunes / Apple Music catalogue) ----------
+
+    /** Fetched details per album key. */
+    val albumInfo: StateFlow<Map<String, AlbumInfo>> = albumInfoRepository.infoFlow
+
+    private val _albumInfoSearch = MutableStateFlow(AlbumInfoSearchState())
+    val albumInfoSearch: StateFlow<AlbumInfoSearchState> = _albumInfoSearch.asStateFlow()
+
+    fun searchAlbumInfo(album: AlbumGroup, query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        _albumInfoSearch.value = AlbumInfoSearchState(albumKey = album.key, query = trimmed, isLoading = true)
+        viewModelScope.launch {
+            val result = albumInfoRepository.search(
+                query = trimmed,
+                albumName = album.name,
+                artist = album.artist,
+                localSongCount = album.songs.size,
+            )
+            // Ignore a late answer for a search that has since changed
+            if (_albumInfoSearch.value.albumKey != album.key || _albumInfoSearch.value.query != trimmed) return@launch
+            _albumInfoSearch.value = AlbumInfoSearchState(
+                albumKey = album.key,
+                query = trimmed,
+                searched = true,
+                results = result.getOrDefault(emptyList()),
+                error = result.exceptionOrNull()?.message,
+            )
+        }
+    }
+
+    fun chooseAlbumInfo(albumKey: String, candidate: AlbumCandidate) {
+        _albumInfoSearch.update { it.copy(applyingId = candidate.collectionId, error = null) }
+        viewModelScope.launch {
+            val result = albumInfoRepository.fetchAndSave(albumKey, candidate)
+            if (result.isSuccess) {
+                _albumInfoSearch.value = AlbumInfoSearchState()
+                toast("Album details updated")
+            } else {
+                _albumInfoSearch.update {
+                    it.copy(applyingId = null, error = result.exceptionOrNull()?.message ?: "Couldn't fetch the album")
+                }
+            }
+        }
+    }
+
+    fun resetAlbumInfoSearch() {
+        _albumInfoSearch.value = AlbumInfoSearchState()
+    }
+
+    fun clearAlbumInfo(albumKey: String) {
+        viewModelScope.launch {
+            albumInfoRepository.clear(albumKey)
+            toast("Album details removed")
+        }
     }
 
     private val _lyricsCandidates = MutableStateFlow<LyricsSearchState>(LyricsSearchState())

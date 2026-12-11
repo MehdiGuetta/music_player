@@ -187,6 +187,8 @@ internal fun ResonanceAppContent(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val sortPrefs by viewModel.sortPreferences.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val albumInfoMap by viewModel.albumInfo.collectAsStateWithLifecycle()
+    val albumInfoSearch by viewModel.albumInfoSearch.collectAsStateWithLifecycle()
     val favoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
     val recentlyPlayedSongs by viewModel.recentlyPlayedSongs.collectAsStateWithLifecycle()
     val mostPlayedSongs by viewModel.mostPlayedSongs.collectAsStateWithLifecycle()
@@ -704,6 +706,16 @@ internal fun ResonanceAppContent(
                                         onQueueAll = { album.songs.forEach(viewModel::addToQueue) },
                                         // Insert in reverse so the album keeps its order after the current song
                                         onPlayAllNext = { album.songs.asReversed().forEach(viewModel::playNext) },
+                                        albumInfo = albumInfoMap[album.key],
+                                        albumInfoSearch = if (albumInfoSearch.albumKey == album.key) {
+                                            albumInfoSearch
+                                        } else {
+                                            com.example.data.model.AlbumInfoSearchState()
+                                        },
+                                        onSearchAlbumInfo = { query -> viewModel.searchAlbumInfo(album, query) },
+                                        onChooseAlbumInfo = { candidate -> viewModel.chooseAlbumInfo(album.key, candidate) },
+                                        onClearAlbumInfo = { viewModel.clearAlbumInfo(album.key) },
+                                        onCloseAlbumInfoSearch = viewModel::resetAlbumInfoSearch,
                                     )
                                 }
                             }
