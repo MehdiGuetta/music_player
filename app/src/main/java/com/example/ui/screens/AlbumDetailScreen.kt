@@ -49,6 +49,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.example.data.model.AlbumCandidate
+import com.example.data.model.AlbumInfo
+import com.example.data.model.AlbumInfoSearchState
+import com.example.data.model.AlbumTrackInfo
+import com.example.data.model.formattedReleaseDate
+import com.example.data.model.label
+import com.example.data.model.missingTracks
+import com.example.data.model.releaseYear
+import com.example.ui.components.AlbumInfoSearchSheet
 import com.example.data.model.AlbumGroup
 import com.example.data.model.Song
 import com.example.data.model.genres
@@ -84,10 +98,31 @@ fun AlbumDetailScreen(
     onOpenArtist: (() -> Unit)? = null,
     onQueueAll: (() -> Unit)? = null,
     onPlayAllNext: (() -> Unit)? = null,
+    albumInfo: AlbumInfo? = null,
+    albumInfoSearch: AlbumInfoSearchState = AlbumInfoSearchState(),
+    onSearchAlbumInfo: ((String) -> Unit)? = null,
+    onChooseAlbumInfo: ((AlbumCandidate) -> Unit)? = null,
+    onClearAlbumInfo: (() -> Unit)? = null,
+    onCloseAlbumInfoSearch: () -> Unit = {},
 ) {
     val totalDurationMs = remember(album.songs) { album.totalDurationMs }
-    val year = remember(album.songs) { album.year }
-    val genres = remember(album.songs) { album.genres }
+    val tagYear = remember(album.songs) { album.year }
+    val tagGenres = remember(album.songs) { album.genres }
+    // Fetched details win over the file tags (which are often wrong, like "1970")
+    val year = albumInfo?.releaseYear ?: tagYear
+    val genres = remember(tagGenres, albumInfo?.genre) {
+        val fetched = albumInfo?.genre
+        if (fetched != null && tagGenres.none { it.equals(fetched, ignoreCase = true) }) listOf(fetched) + tagGenres else tagGenres
+    }
+    val missingTracks = remember(albumInfo, album.songs) { albumInfo?.missingTracks(album.songs).orEmpty() }
+    var showInfoSheet by rememberSaveable { mutableStateOf(false) }
+    // Close the picker once the chosen album's details have been saved
+    LaunchedEffect(albumInfo?.fetchedAt) { showInfoSheet = false }
+    val openInfoSheet: (() -> Unit)? = if (onSearchAlbumInfo != null && onChooseAlbumInfo != null) {
+        { showInfoSheet = true }
+    } else {
+        null
+    }
     val discGroups = remember(album.songs, album.discGroups) {
         album.discGroups.ifEmpty { organizeAlbumDiscs(album.songs).discGroups }
     }
@@ -179,7 +214,15 @@ fun AlbumDetailScreen(
                     genres = genres,
                     totalDurationMs = totalDurationMs,
                     discCount = discGroups.size,
+                    albumInfo = albumInfo,
+                    onFetchInfo = openInfoSheet,
                 )
+            }
+        }
+
+        if (missingTracks.isNotEmpty()) {
+            item(key = "album_missing_tracks") {
+                MissingTracksCard(tracks = missingTracks, showDiscs = (albumInfo?.discCount ?: 1) > 1)
             }
         }
 
@@ -232,6 +275,26 @@ fun AlbumDetailScreen(
                 }
             }
         }
+    }
+
+    if (showInfoSheet && onSearchAlbumInfo != null && onChooseAlbumInfo != null) {
+        AlbumInfoSearchSheet(
+            state = albumInfoSearch,
+            initialQuery = defaultAlbumQuery(album),
+            hasInfo = albumInfo != null,
+            onSearch = onSearchAlbumInfo,
+            onChoose = onChooseAlbumInfo,
+            onRemoveInfo = onClearAlbumInfo?.let { clear ->
+                {
+                    clear()
+                    showInfoSheet = false
+                }
+            },
+            onDismiss = {
+                showInfoSheet = false
+                onCloseAlbumInfoSearch()
+            },
+        )
     }
 }
 
@@ -471,6 +534,8 @@ private fun AlbumAboutCard(
     genres: List<String>,
     totalDurationMs: Long,
     discCount: Int,
+    albumInfo: AlbumInfo? = null,
+    onFetchInfo: (() -> Unit)? = null,
 ) {
     val albumArtists = remember(album.songs) {
         album.songs.mapNotNull { it.albumArtist }.distinct()
@@ -488,10 +553,26 @@ private fun AlbumAboutCard(
         }
     }
     val rows = buildList {
-        year?.let { add("Released" to it.toString()) }
-        add("Songs" to album.songs.size.toString())
-        add("Length" to formatLongDuration(totalDurationMs))
-        if (discCount > 1) add("Discs" to discCount.toString())
+        val released = albumInfo?.formattedReleaseDate() ?: year?.toString()
+        released?.let { add("Released" to it) }
+        if (albumInfo != null && albumInfo.trackCount > 0) {
+            add("Songs" to "${album.songs.size} of ${albumInfo.trackCount} in your library")
+            val fullLength = albumInfo.tracks.sumOf { it.durationMs }
+            add(
+                "Length" to if (fullLength > 0L && album.songs.size < albumInfo.trackCount) {
+                    "${formatLongDuration(totalDurationMs)} (full album ${formatLongDuration(fullLength)})"
+                } else {
+                    formatLongDuration(totalDurationMs)
+                },
+            )
+        } else {
+            add("Songs" to album.songs.size.toString())
+            add("Length" to formatLongDuration(totalDurationMs))
+        }
+        val discs = maxOf(discCount, albumInfo?.discCount ?: 1)
+        if (discs > 1) add("Discs" to discs.toString())
+        albumInfo?.label?.let { add("Label" to it) }
+        if (albumInfo?.explicit == true) add("Content" to "Explicit")
         if (genres.isNotEmpty()) add("Genre" to genres.joinToString(", "))
         if (albumArtists.isNotEmpty()) add("Album artist" to albumArtists.joinToString(", "))
         if (trackArtists.size > 1) add("Artists" to trackArtists.take(6).joinToString(", ") + if (trackArtists.size > 6) "…" else "")
@@ -508,10 +589,25 @@ private fun AlbumAboutCard(
             .testTag("album_about_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "About this album",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "About this album",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                modifier = Modifier.weight(1f),
+            )
+            if (onFetchInfo != null && albumInfo != null) {
+                Text(
+                    "Change",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onFetchInfo)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("album_info_change_button"),
+                )
+            }
+        }
         rows.forEach { (label, value) ->
             Row(verticalAlignment = Alignment.Top) {
                 Text(
@@ -528,5 +624,117 @@ private fun AlbumAboutCard(
                 )
             }
         }
+        if (albumInfo != null) {
+            Text(
+                "Details from Apple Music",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (onFetchInfo != null) {
+            // Tags are often wrong or missing: offer to look the album up
+            Row(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .clickable(onClick = onFetchInfo)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("album_fetch_info_button"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.CloudDownload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Fetch album details",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "Exact release date, genre, label and the full track list",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
+
+/** Songs of the fetched album that aren't on the phone. */
+@Composable
+private fun MissingTracksCard(tracks: List<AlbumTrackInfo>, showDiscs: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shown = if (expanded) tracks else tracks.take(5)
+    Column(
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(vertical = 16.dp)
+            .testTag("album_missing_tracks"),
+    ) {
+        Text(
+            "Not in your library · ${tracks.size}",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        shown.forEach { track ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (showDiscs) "${track.disc}.${track.number}" else track.number.takeIf { it > 0 }?.toString().orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(36.dp),
+                )
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (track.durationMs > 0L) {
+                    Text(
+                        formatDuration(track.durationMs),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (tracks.size > 5) {
+            Text(
+                if (expanded) "Show less" else "Show all ${tracks.size}",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(start = 12.dp, top = 4.dp)
+                    .clip(CircleShape)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** "Artist Album" for the search box, leaving out placeholders like "Unknown Artist" or "Single". */
+private fun defaultAlbumQuery(album: AlbumGroup): String =
+    listOf(album.artist, album.name)
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.startsWith("Unknown", ignoreCase = true) && !it.equals("Single", ignoreCase = true) }
+        .joinToString(" ")
