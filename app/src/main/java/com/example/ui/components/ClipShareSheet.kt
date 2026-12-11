@@ -66,6 +66,7 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.data.model.LyricLine
 import com.example.data.model.Song
 import com.example.playback.ClipExporter
 import java.io.File
@@ -94,6 +95,8 @@ fun ClipShareSheet(
     coverColor: Color?,
     lyricLineAt: (Long) -> String?,
     onPauseMain: () -> Unit,
+    /** Synced lyrics, so the story video can change line by line with the song. */
+    syncedLines: List<LyricLine> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -176,7 +179,7 @@ fun ClipShareSheet(
             exportProgress = 0
             try {
                 val file = if (asVideo) {
-                    ClipExporter.exportVideo(context, song, startMs, lengthMs, cardColor, lyric) { exportProgress = it }
+                    ClipExporter.exportVideo(context, song, startMs, lengthMs, cardColor, syncedLines) { exportProgress = it }
                 } else {
                     ClipExporter.exportAudio(context, song, startMs, lengthMs) { exportProgress = it }
                 }

@@ -755,6 +755,7 @@ fun NowPlayingScreen(
                 LrcParser.findActiveLineIndex(lines, ms + 400L).takeIf { it >= 0 }?.let { lines[it].text }
             },
             onPauseMain = { if (playbackState.isPlaying) onTogglePlayPause() },
+            syncedLines = lyricsState.syncedLines,
             onDismiss = { showClipShare = false },
         )
     }
