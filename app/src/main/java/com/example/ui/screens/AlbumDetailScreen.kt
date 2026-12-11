@@ -732,9 +732,14 @@ private fun MissingTracksCard(tracks: List<AlbumTrackInfo>, showDiscs: Boolean) 
     }
 }
 
-/** "Artist Album" for the search box, leaving out placeholders like "Unknown Artist" or "Single". */
+/** "Artist Album" for the search box, leaving out placeholders like "Unknown Artist", "Various Artists" or "Single". */
 private fun defaultAlbumQuery(album: AlbumGroup): String =
     listOf(album.artist, album.name)
         .map { it.trim() }
-        .filter { it.isNotBlank() && !it.startsWith("Unknown", ignoreCase = true) && !it.equals("Single", ignoreCase = true) }
+        .filter {
+            it.isNotBlank() &&
+                !it.startsWith("Unknown", ignoreCase = true) &&
+                !it.equals("Single", ignoreCase = true) &&
+                !it.equals("Various Artists", ignoreCase = true)
+        }
         .joinToString(" ")
