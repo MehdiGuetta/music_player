@@ -864,13 +864,15 @@ fun FullScreenLyrics(
 ) {
     val accent = backgroundColor ?: MaterialTheme.colorScheme.primary
     // Kept fairly dark so white lyrics stay readable even on bright covers
-    val topColor = remember(accent) {
-        accent.copy(alpha = 0.40f).compositeOver(Color(0xFF0B0B10))
-    }
-    val midColor = remember(accent) {
-        accent.copy(alpha = 0.18f).compositeOver(Color(0xFF08080C))
-    }
-    val bottomColor = Color(0xFF060609)
+    // Same look as the "Lyrics preview" card: the cover's hue, deep and calm, fading darker
+    val surface = remember(backgroundColor) { lyricsSurfaceColor(backgroundColor) }
+    val animatedSurface by animateColorAsState(
+        targetValue = surface,
+        animationSpec = tween(durationMillis = 600, easing = Motion.Standard),
+        label = "lyrics_surface",
+    )
+    val deepSurface = Color.Black.copy(alpha = 0.34f).compositeOver(animatedSurface)
+    val bottomSurface = Color.Black.copy(alpha = 0.48f).compositeOver(animatedSurface)
 
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
     val lines = lyricsState.syncedLines
@@ -1100,35 +1102,7 @@ fun FullScreenLyrics(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, closeOffset.roundToInt()) }
-            .background(Brush.verticalGradient(listOf(topColor, midColor, bottomColor)))
-            .drawBehind {
-                // Soft upper-left atmospheric aura and lower-right warm/cool ambient depth
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.24f),
-                            accent.copy(alpha = 0.08f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.18f, size.height * 0.14f),
-                        radius = size.maxDimension * 0.56f,
-                    ),
-                    radius = size.maxDimension * 0.56f,
-                    center = Offset(size.width * 0.18f, size.height * 0.14f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.16f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.62f),
-                        radius = size.maxDimension * 0.48f,
-                    ),
-                    radius = size.maxDimension * 0.48f,
-                    center = Offset(size.width * 0.88f, size.height * 0.62f),
-                )
-            }
+            .background(Brush.verticalGradient(listOf(animatedSurface, deepSurface, bottomSurface)))
             .pointerInput(Unit) { detectTapGestures {} }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("full_screen_lyrics"),
@@ -1817,9 +1791,9 @@ fun FullScreenLyrics(
                                             manualScrollActive -> 0.82f
                                             distance == 1 -> 0.48f
                                             distance == 2 -> 0.40f
-                                            distance > 2 -> 0.33f
-                                            distance == -1 -> 0.34f
-                                            else -> 0.26f
+                                            distance > 2 -> 0.38f
+                                            distance == -1 -> 0.36f
+                                            else -> 0.30f
                                         }
                                         val animatedTextColor by animateColorAsState(
                                             targetValue = Color.White.copy(alpha = baseAlpha),
@@ -2184,6 +2158,7 @@ fun FullScreenLyrics(
                 onSkipPrevious = onSkipPrevious,
                 onToggleFavorite = onToggleFavorite,
                 onOpenLyricsTools = onOpenLyricsTools,
+                panelColor = Color.Black.copy(alpha = 0.40f).compositeOver(deepSurface),
             )
         }
     }
@@ -2263,6 +2238,8 @@ private fun LyricsControlsDock(
     onToggleFavorite: () -> Unit,
     onOpenLyricsTools: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Panel color: a deeper shade of the lyrics background, so it matches the screen. */
+    panelColor: Color = Color(0xFF0A0A0E),
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -2310,7 +2287,7 @@ private fun LyricsControlsDock(
     val hidden = dockMode == DOCK_HIDDEN
     val panelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val panelColor by animateColorAsState(
-        targetValue = if (hidden) Color.Transparent else Color(0xFF0A0A0E).copy(alpha = 0.88f),
+        targetValue = if (hidden) Color.Transparent else panelColor.copy(alpha = 0.94f),
         animationSpec = tween(durationMillis = 280, easing = Motion.Standard),
         label = "dock_panel_color",
     )
@@ -2446,8 +2423,8 @@ private fun LyricsControlsDock(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color(0xFF0A0A0E).copy(alpha = 0.75f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                         .testTag("lyrics_dock_hidden_hint"),
                 ) {
