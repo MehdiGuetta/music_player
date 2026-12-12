@@ -67,7 +67,7 @@ internal class StoryPainter(
     private val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 62f
         typeface = extraBold
-        color = white
+        setColor(white)
     }
     private val lyricGap = 34f
     private val layouts = HashMap<Int, StaticLayout>()
