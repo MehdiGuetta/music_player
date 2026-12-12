@@ -17,8 +17,10 @@ android {
     applicationId = "com.aistudio.resonance.mpxqkz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
+    // GitHub builds count up (build number), so each one installs as an update
+    versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1) ?: 1
     versionName = "1.0"
+    manifestPlaceholders["appLabel"] = "@string/app_name"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -57,6 +59,13 @@ android {
       // attached to a debugger here, so the debug build is made non-debuggable.
       // To debug with breakpoints again, delete this line.
       isDebuggable = false
+      // GitHub builds (.github/workflows/build-apk.yml) install next to the AI Studio app instead
+      // of replacing it, under the name "Resonance (GitHub)"
+      if (System.getenv("CI_BUILD") == "true") {
+        applicationIdSuffix = ".github"
+        versionNameSuffix = "-github"
+        manifestPlaceholders["appLabel"] = "Resonance (GitHub)"
+      }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
