@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,10 +37,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +58,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -73,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,7 +106,10 @@ import com.example.data.model.LyricLine
 import com.example.data.model.Song
 import com.example.playback.ClipExporter
 import com.example.playback.StoryPainter
+import com.example.playback.StoryStyle
+import com.example.ui.theme.TimecodeTextStyle
 import java.io.File
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,13 +120,15 @@ import kotlinx.coroutines.withContext
 private const val INSTAGRAM_APP = "com.instagram.android"
 private const val WHATSAPP_APP = "com.whatsapp"
 
-/** Clip lengths offered (seconds). Instagram Stories take up to 60 s per story. */
-private val CLIP_LENGTHS = listOf(15, 30, 60)
+/** Clip lengths offered (seconds). Instagram Stories support up to 60 s per segment. */
+private val CLIP_LENGTHS = listOf(10, 15, 30, 45, 60)
 
 /**
- * "Share a clip" (like Spotify's song previews): a live preview of the story, a picker over
- * the whole song to choose 15, 30 or 60 seconds, a Listen button (the preview follows the
- * lyrics while it plays), then Instagram Story, WhatsApp, audio only or the share menu.
+ * Enhanced "Share a clip" studio sheet:
+ * - Live 9:16 story preview in Card, Full Canvas, or Vinyl sleeve styles with adaptive cover colors
+ * - Real song energy waveform scrubber, +/-1s fine nudge, and snap-to-lyric-line navigation
+ * - Seamless looping audio preview synced with animated lyrics and clip progress
+ * - Direct export & share to Instagram Story, WhatsApp, Device Storage (Movies), Audio (.m4a), or System Share
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,6 +141,8 @@ fun ClipShareSheet(
     onPauseMain: () -> Unit,
     /** Synced lyrics, so the story video can change line by line with the song. */
     syncedLines: List<LyricLine> = emptyList(),
+    /** Optional unsynced lyrics excerpt shown when synced lyrics are unavailable. */
+    plainLines: List<String> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -136,12 +155,36 @@ fun ClipShareSheet(
     val maxStart = (songLength - lengthMs).coerceAtLeast(0L)
     var startMs by remember { mutableLongStateOf(startHintMs.coerceIn(0L, maxStart)) }
     LaunchedEffect(maxStart) { startMs = startMs.coerceIn(0L, maxStart) }
-    val lyric = remember(startMs) { lyricLineAt(startMs)?.takeIf { it.isNotBlank() } }
-    val cardColor = (coverColor ?: Color(0xFF3A3A44)).toArgb()
+
+    // Story customization: artwork palette swatches + obsidian dark + warm paper
+    val swatches = rememberArtworkSwatches(song)
+    val palette = remember(swatches, coverColor) {
+        val baseSwatches = swatches.ifEmpty { listOfNotNull(coverColor) }
+        (baseSwatches + listOf(Color(0xFF141418), Color(0xFFF3EFE7))).distinct()
+    }
+    var selectedColor by remember(palette) { mutableStateOf(palette.first()) }
+    var storyStyle by remember { mutableStateOf(StoryStyle.CLASSIC) }
+    val hasLyricsAvailable = syncedLines.isNotEmpty() || plainLines.any { it.isNotBlank() }
+    var showLyrics by remember(song.id) { mutableStateOf(true) }
+
+    val cardColor = selectedColor.toArgb()
     val storyColor = Color(StoryPainter.cardColorOf(cardColor))
 
-    // ----- Preview player (separate from the main player) -----
-    val preview = remember { ExoPlayer.Builder(context).build() }
+    // ----- Real waveform sampling -----
+    val waveform by produceState(
+        initialValue = remember(song.id) { ClipExporter.fallbackWaveform(song.id.hashCode(), buckets = 64) },
+        song.id,
+        songLength,
+    ) {
+        value = ClipExporter.extractWaveform(context, song, songLength, buckets = 64)
+    }
+
+    // ----- Preview player (looping clip playback, separate from main player) -----
+    val preview = remember {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+        }
+    }
     var previewing by remember { mutableStateOf(false) }
     var previewProgress by remember { mutableFloatStateOf(0f) }
     DisposableEffect(Unit) {
@@ -178,75 +221,138 @@ fun ClipShareSheet(
         preview.play()
         previewing = true
     }
-    LaunchedEffect(previewing) {
+    LaunchedEffect(previewing, lengthMs) {
         while (previewing) {
-            previewProgress = (preview.currentPosition.toFloat() / lengthMs).coerceIn(0f, 1f)
+            previewProgress = (preview.currentPosition.toFloat() / lengthMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
             delay(80L)
         }
     }
 
-    // ----- Live story preview: the same pictures the video is made of, drawn small -----
-    val cover by produceState<Bitmap?>(null, song.id) { value = ClipExporter.loadCover(context, song, 300) }
+    // ----- Live story preview: identical StoryPainter used for export -----
+    val cover by produceState<Bitmap?>(null, song.id) { value = ClipExporter.loadCover(context, song, 320) }
     var painter by remember { mutableStateOf<StoryPainter?>(null) }
-    LaunchedEffect(cover, cardColor, startMs, lengthMs, syncedLines) {
-        delay(120L) // wait for the slider to settle
-        painter = withContext(Dispatchers.Default) {
-            StoryPainter(context, song, cardColor, cover, syncedLines, startMs, lengthMs, scale = 0.36f)
-        }
+    DisposableEffect(painter) {
+        val currentPainter = painter
+        onDispose { currentPainter?.release() }
     }
+    LaunchedEffect(cover, cardColor, startMs, lengthMs, syncedLines, plainLines, storyStyle, showLyrics) {
+        delay(90L)
+        val created = withContext(Dispatchers.Default) {
+            StoryPainter(
+                context = context,
+                song = song,
+                seedColor = cardColor,
+                cover = cover,
+                lines = if (showLyrics) syncedLines else emptyList(),
+                startMs = startMs,
+                lengthMs = lengthMs,
+                scale = 0.36f,
+                storyStyle = storyStyle,
+                showLyrics = showLyrics,
+                plainLines = plainLines,
+            )
+        }
+        painter = created
+    }
+
     val previewPositionMs = startMs + if (previewing) (previewProgress * lengthMs).toLong() else 0L
-    val previewActive = remember(syncedLines, previewPositionMs) {
-        if (syncedLines.isEmpty()) -1 else LrcParser.findActiveLineIndex(syncedLines, previewPositionMs)
+    val liveLyric = remember(previewPositionMs, syncedLines, showLyrics) {
+        val fromSynced = if (syncedLines.isNotEmpty()) {
+            LrcParser.findActiveLineIndex(syncedLines, previewPositionMs + 300L)
+                .takeIf { it >= 0 }
+                ?.let { syncedLines[it].text }
+        } else {
+            lyricLineAt(previewPositionMs)
+        }
+        fromSynced?.takeIf { it.isNotBlank() }
+    }
+    val previewActive = remember(syncedLines, previewPositionMs, showLyrics) {
+        if (!showLyrics || syncedLines.isEmpty()) -1 else LrcParser.findActiveLineIndex(syncedLines, previewPositionMs)
     }
     var storyImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var shownActive by remember { mutableIntStateOf(Int.MIN_VALUE) }
-    LaunchedEffect(painter, previewActive) {
+    val previewTickBucket = if (previewing) (previewProgress * 20f).roundToInt() else 0
+    LaunchedEffect(painter, previewActive, previewTickBucket) {
         val current = painter ?: return@LaunchedEffect
-        // While listening, play the same glide the video will have when the line changes
+        val clipFrac = if (previewing) previewProgress else 0.15f
         if (previewing && previewActive == shownActive + 1 && previewActive >= 1) {
-            for (step in 1..5) {
-                storyImage = withContext(Dispatchers.Default) { current.frame(previewActive, step / 6f).asImageBitmap() }
-                delay(45L)
+            for (step in 1..4) {
+                storyImage = withContext(Dispatchers.Default) {
+                    current.frame(previewActive, step / 5f, clipFrac).asImageBitmap()
+                }
+                delay(40L)
             }
         }
-        storyImage = withContext(Dispatchers.Default) { current.frame(previewActive, 1f).asImageBitmap() }
+        storyImage = withContext(Dispatchers.Default) {
+            current.frame(previewActive, 1f, clipFrac).asImageBitmap()
+        }
         shownActive = previewActive
     }
 
-    // ----- Export -----
+    fun snapToLyricOffset(direction: Int) {
+        if (syncedLines.isEmpty()) return
+        val nonBlankIndices = syncedLines.mapIndexedNotNull { idx, l -> if (l.text.isNotBlank()) idx else null }
+        if (nonBlankIndices.isEmpty()) return
+        val currentIdx = LrcParser.findActiveLineIndex(syncedLines, startMs + 200L)
+        val posInNonBlank = nonBlankIndices.indexOfLast { it <= currentIdx }
+        val targetListPos = when {
+            direction > 0 -> (posInNonBlank + 1).coerceAtMost(nonBlankIndices.lastIndex)
+            posInNonBlank >= 0 -> {
+                val curTs = syncedLines[nonBlankIndices[posInNonBlank]].timestampMs
+                if (startMs - curTs > 800L) posInNonBlank else (posInNonBlank - 1).coerceAtLeast(0)
+            }
+            else -> 0
+        }
+        val targetLine = syncedLines[nonBlankIndices[targetListPos]]
+        if (previewing) stopPreview()
+        startMs = targetLine.timestampMs.coerceIn(0L, maxStart)
+    }
+
+    // ----- Export & Save -----
     var exportJob by remember { mutableStateOf<Job?>(null) }
     var exportLabel by remember { mutableStateOf<String?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
-    // Reuse what was already made for the same part (sharing to several apps)
     var madeVideo by remember { mutableStateOf<Pair<String, File>?>(null) }
     var madeAudio by remember { mutableStateOf<Pair<String, File>?>(null) }
-    val partKey = "${song.id}_${startMs}_$lengthMs"
+    val partKey = "${song.id}_${startMs}_${lengthMs}_${cardColor}_${storyStyle.name}_$showLyrics"
 
-    fun runExport(asVideo: Boolean, then: (Uri) -> Unit) {
+    fun runExport(asVideo: Boolean, then: suspend (File) -> Unit) {
         if (exportJob?.isActive == true) return
         stopPreview()
         val ready = if (asVideo) madeVideo else madeAudio
         if (ready != null && ready.first == partKey && ready.second.exists()) {
-            then(fileUri(context, ready.second))
+            exportJob = scope.launch {
+                then(ready.second)
+            }
             return
         }
         exportJob = scope.launch {
-            exportLabel = if (asVideo) "Making your story…" else "Cutting the audio…"
+            exportLabel = if (asVideo) "Rendering ${storyStyle.label} story…" else "Cutting audio clip…"
             exportProgress = 0
             try {
                 val file = if (asVideo) {
-                    ClipExporter.exportVideo(context, song, startMs, lengthMs, cardColor, syncedLines) { exportProgress = it }
+                    ClipExporter.exportVideo(
+                        context = context,
+                        song = song,
+                        startMs = startMs,
+                        lengthMs = lengthMs,
+                        color = cardColor,
+                        lines = syncedLines,
+                        style = storyStyle,
+                        showLyrics = showLyrics,
+                        plainLines = plainLines,
+                    ) { exportProgress = it }
                 } else {
                     ClipExporter.exportAudio(context, song, startMs, lengthMs) { exportProgress = it }
                 }
                 if (asVideo) madeVideo = partKey to file else madeAudio = partKey to file
-                then(fileUri(context, file))
+                then(file)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 Toast.makeText(
                     context,
-                    if (asVideo) "Couldn't make the video on this phone. Try \"Audio only\"." else "Couldn't cut this song.",
+                    if (asVideo) "Couldn't make the video on this phone. Try \"Audio\"." else "Couldn't cut this song.",
                     Toast.LENGTH_LONG,
                 ).show()
             } finally {
@@ -271,23 +377,39 @@ fun ClipShareSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
+                .navigationBarsPadding()
                 .testTag("clip_share_sheet"),
         ) {
-            Text(
-                "Share a clip",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Share a clip",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "${lengthSec}s · ${storyStyle.label}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(verticalAlignment = Alignment.Top) {
-                // What the story will look like (9:16), live
+                // Live 9:16 story preview card
                 Box(
                     modifier = Modifier
-                        .width(128.dp)
-                        .height(228.dp)
+                        .width(130.dp)
+                        .height(232.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(storyColor.copy(alpha = 0.5f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                         .clickable(enabled = !busy) { if (previewing) stopPreview() else startPreview() }
                         .semantics { contentDescription = "Story preview. Tap to listen" }
                         .testTag("clip_story_preview"),
@@ -295,7 +417,7 @@ fun ClipShareSheet(
                 ) {
                     Crossfade(
                         targetState = storyImage,
-                        animationSpec = tween(durationMillis = if (previewing) 60 else 220),
+                        animationSpec = tween(durationMillis = if (previewing) 60 else 200),
                         label = "clip_story_preview",
                     ) { image ->
                         if (image != null) {
@@ -315,7 +437,7 @@ fun ClipShareSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.55f)),
+                                .background(Color.Black.copy(alpha = 0.58f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
@@ -330,12 +452,25 @@ fun ClipShareSheet(
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             )
                         }
-                    } else if (!previewing) {
+                    } else if (previewing) {
+                        val elapsed = (previewProgress * lengthMs).toLong()
+                        Text(
+                            text = "${formatDuration(elapsed)} / ${formatDuration(lengthMs)}",
+                            color = Color.White,
+                            style = TimecodeTextStyle.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f)),
+                                .background(Color.Black.copy(alpha = 0.48f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
@@ -358,54 +493,109 @@ fun ClipShareSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         "Length",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
                         CLIP_LENGTHS.forEach { seconds ->
                             val selected = lengthSec == seconds
-                            Text(
-                                "${seconds}s",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable(enabled = !busy) {
                                         stopPreview()
                                         lengthSec = seconds
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
                                     .testTag("clip_length_$seconds"),
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "${seconds}s",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        "${formatDuration(startMs)} – ${formatDuration(startMs + lengthMs)}",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (lyric != null) {
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    // Selected window + precision -1s / +1s nudges
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(
-                            "♪ $lyric",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
+                            "${formatDuration(startMs)} – ${formatDuration(startMs + lengthMs)}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
                         )
+                        NudgeButton(
+                            icon = Icons.Rounded.Remove,
+                            description = "Back 1 second",
+                            enabled = !busy && startMs > 0L,
+                            testTag = "clip_nudge_back",
+                        ) {
+                            if (previewing) stopPreview()
+                            startMs = (startMs - 1_000L).coerceIn(0L, maxStart)
+                        }
+                        NudgeButton(
+                            icon = Icons.Rounded.Add,
+                            description = "Forward 1 second",
+                            enabled = !busy && startMs < maxStart,
+                            testTag = "clip_nudge_forward",
+                        ) {
+                            if (previewing) stopPreview()
+                            startMs = (startMs + 1_000L).coerceIn(0L, maxStart)
+                        }
+                    }
+
+                    if (liveLyric != null || syncedLines.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = if (liveLyric != null) "♪ $liveLyric" else "Tap arrows to snap to a lyric",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (syncedLines.isNotEmpty()) {
+                                NudgeButton(
+                                    icon = Icons.Rounded.ChevronLeft,
+                                    description = "Previous lyric line",
+                                    enabled = !busy,
+                                    testTag = "clip_prev_lyric",
+                                ) { snapToLyricOffset(-1) }
+                                NudgeButton(
+                                    icon = Icons.Rounded.ChevronRight,
+                                    description = "Next lyric line",
+                                    enabled = !busy,
+                                    testTag = "clip_next_lyric",
+                                ) { snapToLyricOffset(1) }
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             ClipScrubber(
-                seed = song.id.hashCode(),
+                bars = waveform,
                 songLength = songLength,
                 startMs = startMs,
                 lengthMs = lengthMs,
@@ -426,7 +616,7 @@ fun ClipShareSheet(
             ) {
                 Text("0:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Drag the box to choose the part",
+                    "Drag box or tap waveform to pick moment",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -434,7 +624,10 @@ fun ClipShareSheet(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 SmallAction(
                     icon = if (previewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                     label = if (previewing) "Stop" else "Listen",
@@ -452,10 +645,74 @@ fun ClipShareSheet(
                     },
                     testTag = "clip_from_now_button",
                 )
+                SmallAction(
+                    icon = Icons.Rounded.Palette,
+                    label = "Style: ${storyStyle.label}",
+                    enabled = !busy,
+                    onClick = {
+                        val all = StoryStyle.entries
+                        storyStyle = all[(all.indexOf(storyStyle) + 1) % all.size]
+                    },
+                    testTag = "clip_style_toggle",
+                )
+                if (hasLyricsAvailable) {
+                    SmallAction(
+                        icon = Icons.Rounded.Lyrics,
+                        label = if (showLyrics) "Lyrics: On" else "Lyrics: Off",
+                        enabled = !busy,
+                        onClick = { showLyrics = !showLyrics },
+                        testTag = "clip_lyrics_toggle",
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            // Story background theme swatches
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                palette.forEachIndexed { idx, color ->
+                    val selected = color == selectedColor
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(enabled = !busy) { selectedColor = color }
+                            .padding(3.dp)
+                            .testTag("clip_color_swatch_$idx"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected theme color",
+                                    tint = if (color.luminance() > 0.45f) Color(0xFF141418) else Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(visible = busy, enter = fadeIn(), exit = fadeOut()) {
-                Column(modifier = Modifier.padding(top = 16.dp)) {
+                Column(modifier = Modifier.padding(top = 14.dp)) {
                     Text(exportLabel.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
@@ -465,12 +722,14 @@ fun ClipShareSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
-            Text("Share to", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            Spacer(modifier = Modifier.height(18.dp))
+            Text("Share or save", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
             Spacer(modifier = Modifier.height(10.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 ClipTarget(
                     label = "Story",
@@ -478,23 +737,39 @@ fun ClipShareSheet(
                     background = Brush.linearGradient(listOf(Color(0xFF833AB4), Color(0xFFE1306C), Color(0xFFF77737))),
                     enabled = !busy,
                     testTag = "clip_share_instagram",
-                ) { runExport(asVideo = true) { uri -> shareVideoToInstagramStory(context, uri) } }
+                ) { runExport(asVideo = true) { file -> shareVideoToInstagramStory(context, fileUri(context, file)) } }
                 ClipTarget(
                     label = "WhatsApp",
                     icon = Icons.AutoMirrored.Rounded.Chat,
                     background = Brush.linearGradient(listOf(Color(0xFF25D366), Color(0xFF128C7E))),
                     enabled = !busy,
                     testTag = "clip_share_whatsapp",
-                ) { runExport(asVideo = true) { uri -> shareFile(context, uri, "video/mp4", song, WHATSAPP_APP) } }
+                ) { runExport(asVideo = true) { file -> shareFile(context, fileUri(context, file), "video/mp4", song, WHATSAPP_APP) } }
                 ClipTarget(
-                    label = "Audio only",
+                    label = "Save",
+                    icon = Icons.Rounded.Download,
+                    background = Brush.linearGradient(listOf(Color(0xFF3A3A44), Color(0xFF25252D))),
+                    enabled = !busy,
+                    testTag = "clip_share_save",
+                ) {
+                    runExport(asVideo = true) { file ->
+                        val savedPath = ClipExporter.saveClipToDevice(context, file, song, isVideo = true)
+                        Toast.makeText(
+                            context,
+                            if (savedPath != null) "Saved to $savedPath" else "Could not save video",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                ClipTarget(
+                    label = "Audio",
                     icon = Icons.Rounded.MusicNote,
                     background = Brush.linearGradient(
                         listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant),
                     ),
                     enabled = !busy,
                     testTag = "clip_share_audio",
-                ) { runExport(asVideo = false) { uri -> shareFile(context, uri, "audio/mp4", song, null) } }
+                ) { runExport(asVideo = false) { file -> shareFile(context, fileUri(context, file), "audio/mp4", song, null) } }
                 ClipTarget(
                     label = "More",
                     icon = Icons.Rounded.Share,
@@ -503,19 +778,48 @@ fun ClipShareSheet(
                     ),
                     enabled = !busy,
                     testTag = "clip_share_more",
-                ) { runExport(asVideo = true) { uri -> shareFile(context, uri, "video/mp4", song, null) } }
+                ) { runExport(asVideo = true) { file -> shareFile(context, fileUri(context, file), "video/mp4", song, null) } }
             }
         }
     }
 }
 
+@Composable
+private fun NudgeButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 1f else 0.45f),
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
 /**
- * The whole song as a row of bars with the clip as a box you drag (or tap to jump to).
- * The bars are only decoration, not the real waveform.
+ * Interactive song energy waveform with a draggable selection window and live playhead.
  */
 @Composable
 private fun ClipScrubber(
-    seed: Int,
+    bars: FloatArray,
     songLength: Long,
     startMs: Long,
     lengthMs: Long,
@@ -525,17 +829,6 @@ private fun ClipScrubber(
     enabled: Boolean,
     onStartChange: (Long) -> Unit,
 ) {
-    val bars = remember(seed) {
-        val random = java.util.Random(seed.toLong())
-        val raw = FloatArray(56) { 0.25f + random.nextFloat() * 0.75f }
-        // Smooth neighbours so it reads like music, not noise
-        FloatArray(raw.size) { i ->
-            val a = raw[(i - 1).coerceAtLeast(0)]
-            val b = raw[i]
-            val c = raw[(i + 1).coerceAtMost(raw.lastIndex)]
-            (a + b * 2f + c) / 4f
-        }
-    }
     val latestStart by rememberUpdatedState(startMs)
     val latestOnChange by rememberUpdatedState(onStartChange)
     val strokePx = with(LocalDensity.current) { 2.dp.toPx() }
@@ -546,11 +839,10 @@ private fun ClipScrubber(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(68.dp)
             .pointerInput(enabled, songLength, lengthMs) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
-                    // Tap: center the clip where you tapped
                     val center = offset.x / size.width * songLength
                     latestOnChange(snapped(center - lengthMs / 2f))
                 }
@@ -570,13 +862,14 @@ private fun ClipScrubber(
     ) {
         val w = size.width
         val h = size.height
-        val barSlot = w / bars.size
-        val barWidth = barSlot * 0.55f
-        val x0 = startMs.toFloat() / songLength * w
-        val x1 = (startMs + lengthMs).toFloat() / songLength * w
+        val count = bars.size.coerceAtLeast(1)
+        val barSlot = w / count
+        val barWidth = barSlot * 0.56f
+        val x0 = (startMs.toFloat() / songLength) * w
+        val x1 = ((startMs + lengthMs).toFloat() / songLength) * w
         bars.forEachIndexed { i, value ->
             val cx = barSlot * (i + 0.5f)
-            val bh = (h - 16f) * value
+            val bh = (h - 18f) * value
             drawRoundRect(
                 color = if (cx in x0..x1) accent else idle,
                 topLeft = Offset(cx - barWidth / 2f, (h - bh) / 2f),
@@ -584,23 +877,29 @@ private fun ClipScrubber(
                 cornerRadius = CornerRadius(barWidth / 2f),
             )
         }
-        // The clip box
+        val boxWidth = (x1 - x0).coerceAtLeast(strokePx * 4)
         drawRoundRect(
             color = accent.copy(alpha = 0.14f),
             topLeft = Offset(x0, 0f),
-            size = Size((x1 - x0).coerceAtLeast(strokePx * 4), h),
+            size = Size(boxWidth, h),
             cornerRadius = CornerRadius(14f),
         )
         drawRoundRect(
             color = accent,
             topLeft = Offset(x0, strokePx / 2f),
-            size = Size((x1 - x0).coerceAtLeast(strokePx * 4), h - strokePx),
+            size = Size(boxWidth, h - strokePx),
             cornerRadius = CornerRadius(14f),
             style = Stroke(width = strokePx),
         )
+        // Grip ticks on the left & right edges of the selection frame
+        val gripHeight = h * 0.34f
+        val gripY = (h - gripHeight) / 2f
+        drawLine(accent, Offset(x0 + strokePx * 1.5f, gripY), Offset(x0 + strokePx * 1.5f, gripY + gripHeight), strokeWidth = strokePx * 1.3f)
+        drawLine(accent, Offset(x0 + boxWidth - strokePx * 1.5f, gripY), Offset(x0 + boxWidth - strokePx * 1.5f, gripY + gripHeight), strokeWidth = strokePx * 1.3f)
+
         if (playhead != null) {
-            val px = x0 + (x1 - x0) * playhead
-            drawLine(Color.White, Offset(px, 4f), Offset(px, h - 4f), strokeWidth = strokePx)
+            val px = x0 + boxWidth * playhead.coerceIn(0f, 1f)
+            drawLine(Color.White, Offset(px, 4f), Offset(px, h - 4f), strokeWidth = strokePx * 1.2f)
         }
     }
 }
@@ -609,10 +908,11 @@ private fun ClipScrubber(
 private fun SmallAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit, testTag: String) {
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -633,7 +933,7 @@ private fun ClipTarget(
 ) {
     Column(
         modifier = Modifier
-            .width(76.dp)
+            .width(68.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 6.dp)
@@ -642,12 +942,12 @@ private fun ClipTarget(
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(background, alpha = if (enabled) 1f else 0.4f),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(

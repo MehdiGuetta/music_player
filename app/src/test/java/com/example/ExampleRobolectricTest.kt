@@ -43,8 +43,12 @@ import com.example.data.model.groupSongsIntoArtists
 import com.example.data.model.parseMediaStoreDiscNumber
 import com.example.data.model.parseMediaStoreTrack
 import com.example.data.repository.MusicRepository
+import com.example.playback.ClipExporter
 import com.example.playback.PlaybackPositionState
+import com.example.playback.StoryPainter
+import com.example.playback.StoryStyle
 import com.example.ui.LyricsUiState
+import com.example.ui.components.ClipShareSheet
 import com.example.ui.components.FullScreenLyrics
 import com.example.ui.components.LocalOpenSongMenu
 import com.example.ui.components.LyricsPreviewCard
@@ -1176,5 +1180,72 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("White lips, pale face").assertIsDisplayed()
+    }
+
+    @Test
+    fun `clip share sheet supports length presets, fine nudge, lyric snap, style switch, and save action`() {
+        val song = Song(
+            id = "clip_1",
+            title = "Midnight Drift",
+            artist = "Luna",
+            album = "After Hours",
+            durationMs = 180_000L,
+            dateAddedSec = 100L,
+            uri = Uri.EMPTY,
+            artworkUri = null,
+            isSample = true,
+        )
+        val synced = listOf(
+            LyricLine(timestampMs = 10_000L, text = "First lyric line"),
+            LyricLine(timestampMs = 25_000L, text = "Second chorus line"),
+            LyricLine(timestampMs = 50_000L, text = "Bridge enters softly"),
+        )
+
+        composeRule.setContent {
+            ResonanceTheme {
+                ClipShareSheet(
+                    song = song,
+                    durationMs = song.durationMs,
+                    startHintMs = 10_000L,
+                    coverColor = androidx.compose.ui.graphics.Color(0xFF4A6FA5),
+                    lyricLineAt = { ms -> synced.lastOrNull { it.timestampMs <= ms }?.text },
+                    onPauseMain = {},
+                    syncedLines = synced,
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("clip_share_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("clip_length_10").assertIsDisplayed()
+        composeRule.onNodeWithTag("clip_length_15").performClick()
+        composeRule.onNodeWithTag("clip_nudge_forward").performClick()
+        composeRule.onNodeWithTag("clip_next_lyric").performClick()
+        composeRule.onNodeWithTag("clip_style_toggle").performClick()
+        composeRule.onNodeWithTag("clip_lyrics_toggle").performClick()
+        composeRule.onNodeWithTag("clip_share_save").assertIsDisplayed()
+        composeRule.waitForIdle()
+
+        // Verify StoryPainter renders all three styles safely (scaled preview)
+        StoryStyle.entries.forEach { style ->
+            val painter = StoryPainter(
+                context = context,
+                song = song,
+                seedColor = 0xFFF3EFE7.toInt(),
+                cover = null,
+                lines = synced,
+                startMs = 10_000L,
+                lengthMs = 15_000L,
+                scale = 0.2f,
+                storyStyle = style,
+                showLyrics = true,
+            )
+            val frame = painter.frame(activeIndex = 1, progress = 0.5f, clipFraction = 0.4f)
+            assertTrue(frame.width > 0 && frame.height > 0)
+            frame.recycle()
+            painter.release()
+        }
+        assertEquals(64, ClipExporter.fallbackWaveform(song.id.hashCode(), buckets = 64).size)
     }
 }

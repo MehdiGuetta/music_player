@@ -756,6 +756,7 @@ fun NowPlayingScreen(
             },
             onPauseMain = { if (playbackState.isPlaying) onTogglePlayPause() },
             syncedLines = lyricsState.syncedLines,
+            plainLines = lyricsState.plainLines,
             onDismiss = { showClipShare = false },
         )
     }

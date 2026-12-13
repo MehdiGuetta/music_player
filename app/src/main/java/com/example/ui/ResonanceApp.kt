@@ -98,8 +98,11 @@ import com.example.data.model.ArtistGroup
 import com.example.data.model.Playlist
 import com.example.data.model.Song
 import androidx.compose.runtime.CompositionLocalProvider
+import com.example.data.model.LrcParser
+import com.example.data.model.LyricLine
 import com.example.ui.components.AddSongToPlaylistSheet
 import com.example.ui.components.AudioSettingsSheet
+import com.example.ui.components.ClipShareSheet
 import com.example.ui.components.EditLyricsSheet
 import com.example.ui.components.FloatingNavBar
 import com.example.ui.components.FloatingNavItem
@@ -111,6 +114,7 @@ import com.example.ui.components.SongDetailsDialog
 import com.example.ui.components.SongMenuActions
 import com.example.ui.components.SongMenuSheet
 import com.example.ui.components.SpeedPitchSheet
+import com.example.ui.components.rememberArtworkColor
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.ArtistDetailScreen
@@ -243,6 +247,9 @@ internal fun ResonanceAppContent(
     var editLyricsSong by remember { mutableStateOf<Song?>(null) }
     var editLyricsInitialText by remember { mutableStateOf("") }
     var detailsSong by remember { mutableStateOf<Song?>(null) }
+    var clipShareSong by remember { mutableStateOf<Song?>(null) }
+    var clipShareSynced by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var clipSharePlain by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1126,6 +1133,18 @@ internal fun ResonanceAppContent(
                     },
                     onLyricsTools = { lyricsToolsSong = target },
                     onDetails = { detailsSong = target },
+                    onShareClip = {
+                        viewModel.loadLyricsText(target.id) { raw ->
+                            val parsed = LrcParser.parse(raw)
+                            clipShareSynced = parsed
+                            clipSharePlain = if (parsed.isEmpty() && raw.isNotBlank()) {
+                                raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            } else {
+                                emptyList()
+                            }
+                            clipShareSong = target
+                        }
+                    },
                     onShare = {
                         val send = if (target.isSample) {
                             Intent(Intent.ACTION_SEND).apply {
@@ -1213,6 +1232,30 @@ internal fun ResonanceAppContent(
             SongDetailsDialog(
                 song = target,
                 onDismiss = { detailsSong = null },
+            )
+        }
+
+        clipShareSong?.let { target ->
+            val coverColor = rememberArtworkColor(target)
+            val isCurrent = target.id == playbackState.currentSong?.id
+            ClipShareSheet(
+                song = target,
+                durationMs = if (isCurrent) {
+                    viewModel.playbackPositionState.value.durationMs.takeIf { it > 0L } ?: target.durationMs
+                } else {
+                    target.durationMs
+                },
+                startHintMs = if (isCurrent) viewModel.playbackPositionState.value.currentPositionMs else 0L,
+                coverColor = coverColor,
+                lyricLineAt = { ms ->
+                    LrcParser.findActiveLineIndex(clipShareSynced, ms + 400L)
+                        .takeIf { it >= 0 }
+                        ?.let { clipShareSynced[it].text }
+                },
+                onPauseMain = { if (playbackState.isPlaying) viewModel.togglePlayPause() },
+                syncedLines = clipShareSynced,
+                plainLines = clipSharePlain,
+                onDismiss = { clipShareSong = null },
             )
         }
     }
