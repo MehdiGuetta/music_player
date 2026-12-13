@@ -1183,7 +1183,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `clip share sheet supports length presets, fine nudge, lyric snap, style switch, and save action`() {
+    fun `clip share sheet supports length presets, fine nudge, lyric pick, style switch, and save action`() {
         val song = Song(
             id = "clip_1",
             title = "Midnight Drift",
@@ -1221,7 +1221,10 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("clip_length_10").assertIsDisplayed()
         composeRule.onNodeWithTag("clip_length_15").performClick()
         composeRule.onNodeWithTag("clip_nudge_forward").performClick()
-        composeRule.onNodeWithTag("clip_next_lyric").performClick()
+        // Start from a lyric: tap a line in the lyric list
+        composeRule.onNodeWithTag("clip_lyric_picker").assertExists()
+        composeRule.onNodeWithTag("clip_lyric_2").performClick()
+        composeRule.onNodeWithTag("clip_overview").assertExists()
         composeRule.onNodeWithTag("clip_style_toggle").performClick()
         composeRule.onNodeWithTag("clip_lyrics_toggle").performClick()
         composeRule.onNodeWithTag("clip_share_save").assertIsDisplayed()
