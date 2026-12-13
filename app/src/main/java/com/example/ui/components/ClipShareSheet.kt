@@ -1,5 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -289,6 +302,22 @@ fun ClipShareSheet(
         shownActive = previewActive
     }
 
+    // The chorus: the lyric line repeated most often (first time it is sung)
+    val chorusStartMs = remember(syncedLines) {
+        syncedLines
+            .filter { it.text.trim().length >= 8 }
+            .groupBy { it.text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "") }
+            .filter { it.value.size >= 2 }
+            .maxByOrNull { it.value.size }
+            ?.value?.minByOrNull { it.timestampMs }
+            ?.timestampMs
+    }
+    /** Start the clip just before [lineMs] so the first word isn't cut off. */
+    fun startAtLine(lineMs: Long) {
+        if (previewing) stopPreview()
+        startMs = ((lineMs - 300L).coerceAtLeast(0L) / 100L * 100L).coerceIn(0L, maxStart)
+    }
+
     fun snapToLyricOffset(direction: Int) {
         if (syncedLines.isEmpty()) return
         val nonBlankIndices = syncedLines.mapIndexedNotNull { idx, l -> if (l.text.isNotBlank()) idx else null }
@@ -542,63 +571,53 @@ fun ClipShareSheet(
                         )
                         NudgeButton(
                             icon = Icons.Rounded.Remove,
-                            description = "Back 1 second",
+                            description = "Back 1 second (hold for 5)",
                             enabled = !busy && startMs > 0L,
                             testTag = "clip_nudge_back",
+                            onLongClick = {
+                                if (previewing) stopPreview()
+                                startMs = (startMs - 5_000L).coerceIn(0L, maxStart)
+                            },
                         ) {
                             if (previewing) stopPreview()
                             startMs = (startMs - 1_000L).coerceIn(0L, maxStart)
                         }
                         NudgeButton(
                             icon = Icons.Rounded.Add,
-                            description = "Forward 1 second",
+                            description = "Forward 1 second (hold for 5)",
                             enabled = !busy && startMs < maxStart,
                             testTag = "clip_nudge_forward",
+                            onLongClick = {
+                                if (previewing) stopPreview()
+                                startMs = (startMs + 5_000L).coerceIn(0L, maxStart)
+                            },
                         ) {
                             if (previewing) stopPreview()
                             startMs = (startMs + 1_000L).coerceIn(0L, maxStart)
                         }
                     }
 
-                    if (liveLyric != null || syncedLines.isNotEmpty()) {
+                    if (liveLyric != null) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = if (liveLyric != null) "♪ $liveLyric" else "Tap arrows to snap to a lyric",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (syncedLines.isNotEmpty()) {
-                                NudgeButton(
-                                    icon = Icons.Rounded.ChevronLeft,
-                                    description = "Previous lyric line",
-                                    enabled = !busy,
-                                    testTag = "clip_prev_lyric",
-                                ) { snapToLyricOffset(-1) }
-                                NudgeButton(
-                                    icon = Icons.Rounded.ChevronRight,
-                                    description = "Next lyric line",
-                                    enabled = !busy,
-                                    testTag = "clip_next_lyric",
-                                ) { snapToLyricOffset(1) }
-                            }
-                        }
+                        Text(
+                            text = "♪ $liveLyric",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            ClipScrubber(
+            Spacer(modifier = Modifier.height(18.dp))
+            // Drag the waveform under the fixed box (like Instagram's music picker)
+            ClipWindowPicker(
                 bars = waveform,
                 songLength = songLength,
                 startMs = startMs,
                 lengthMs = lengthMs,
+                lineStarts = remember(syncedLines) { syncedLines.filter { it.text.isNotBlank() }.map { it.timestampMs } },
                 playhead = if (previewing) previewProgress else null,
                 accent = MaterialTheme.colorScheme.primary,
                 idle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
@@ -606,6 +625,20 @@ fun ClipShareSheet(
                 onStartChange = { newStart ->
                     if (previewing) stopPreview()
                     startMs = newStart.coerceIn(0L, maxStart)
+                },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            // Whole song at a glance; tap to jump there
+            ClipOverview(
+                songLength = songLength,
+                startMs = startMs,
+                lengthMs = lengthMs,
+                accent = MaterialTheme.colorScheme.primary,
+                track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                enabled = !busy && maxStart > 0,
+                onJump = { center ->
+                    if (previewing) stopPreview()
+                    startMs = ((center - lengthMs / 2) / 1000L * 1000L).coerceIn(0L, maxStart)
                 },
             )
             Row(
@@ -616,13 +649,14 @@ fun ClipShareSheet(
             ) {
                 Text("0:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Drag box or tap waveform to pick moment",
+                    if (syncedLines.isNotEmpty()) "Drag the waveform · or tap a lyric below" else "Drag the waveform to choose the part",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(formatDuration(songLength), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            // Quick jumps
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -635,6 +669,15 @@ fun ClipShareSheet(
                     onClick = { if (previewing) stopPreview() else startPreview() },
                     testTag = "clip_preview_button",
                 )
+                if (chorusStartMs != null) {
+                    SmallAction(
+                        icon = Icons.Rounded.MusicNote,
+                        label = "Chorus",
+                        enabled = !busy,
+                        onClick = { startAtLine(chorusStartMs) },
+                        testTag = "clip_chorus_button",
+                    )
+                }
                 SmallAction(
                     icon = Icons.Rounded.MyLocation,
                     label = "From now",
@@ -645,6 +688,40 @@ fun ClipShareSheet(
                     },
                     testTag = "clip_from_now_button",
                 )
+                SmallAction(
+                    icon = Icons.Rounded.ChevronLeft,
+                    label = "Start",
+                    enabled = !busy,
+                    onClick = {
+                        stopPreview()
+                        startMs = 0L
+                    },
+                    testTag = "clip_from_start_button",
+                )
+            }
+
+            // Tap a lyric line to start the clip there
+            if (syncedLines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    "Start from a lyric",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ClipLyricPicker(
+                    lines = syncedLines,
+                    startMs = startMs,
+                    lengthMs = lengthMs,
+                    enabled = !busy,
+                    onPick = { line -> startAtLine(line.timestampMs) },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 SmallAction(
                     icon = Icons.Rounded.Palette,
                     label = "Style: ${storyStyle.label}",
@@ -784,14 +861,17 @@ fun ClipShareSheet(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun NudgeButton(
     icon: ImageVector,
     description: String,
     enabled: Boolean,
     testTag: String,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -800,7 +880,16 @@ private fun NudgeButton(
             .background(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 1f else 0.45f),
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick?.let { long ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        long()
+                    }
+                },
+            )
             .semantics { contentDescription = description }
             .testTag(testTag),
         contentAlignment = Alignment.Center,
@@ -815,91 +904,278 @@ private fun NudgeButton(
 }
 
 /**
- * Interactive song energy waveform with a draggable selection window and live playhead.
+ * The clip picker: a zoomed waveform that you drag (or fling) under a fixed box in the middle,
+ * like Instagram's music picker. It shows about three clip-lengths around the clip, so small
+ * moves are easy; it gives a light tick when you pass the start of a lyric line, and when you
+ * let go it snaps to a nearby line start (or to the whole second). Dots mark lyric lines.
  */
 @Composable
-private fun ClipScrubber(
+private fun ClipWindowPicker(
     bars: FloatArray,
     songLength: Long,
     startMs: Long,
     lengthMs: Long,
+    lineStarts: List<Long>,
     playhead: Float?,
     accent: Color,
     idle: Color,
     enabled: Boolean,
     onStartChange: (Long) -> Unit,
 ) {
-    val latestStart by rememberUpdatedState(startMs)
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     val latestOnChange by rememberUpdatedState(onStartChange)
-    val strokePx = with(LocalDensity.current) { 2.dp.toPx() }
-    val maxStart = (songLength - lengthMs).coerceAtLeast(0L)
+    val latestLines by rememberUpdatedState(lineStarts)
+    val maxStart = (songLength - lengthMs).coerceAtLeast(0L).toFloat()
+    val visibleSpan = (lengthMs * 3f).coerceIn(lengthMs.toFloat(), songLength.toFloat().coerceAtLeast(lengthMs.toFloat()))
+    val position = remember { Animatable(startMs.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val strokePx = with(density) { 2.dp.toPx() }
+    val barStepPx = with(density) { 6.dp.toPx() }
 
-    fun snapped(ms: Float): Long = ((ms / 1000f).roundToLong() * 1000L).coerceIn(0L, maxStart)
+    // Follow changes made elsewhere (length, lyric tap, chips, nudges) with a short glide
+    LaunchedEffect(startMs, maxStart) {
+        if (!dragging && abs(position.value - startMs) > 1f) {
+            position.animateTo(startMs.toFloat().coerceIn(0f, maxStart), tween(320, easing = FastOutSlowInEasing))
+        }
+    }
+
+    fun settleTarget(ms: Float): Float {
+        val nearLine = latestLines
+            .map { (it - 300L).coerceAtLeast(0L).toFloat() }
+            .filter { abs(it - ms) <= 700f }
+            .minByOrNull { abs(it - ms) }
+        return (nearLine ?: ((ms / 1000f).roundToLong() * 1000f)).coerceIn(0f, maxStart)
+    }
+    fun lineIndexAt(ms: Float): Int = latestLines.indexOfLast { it <= ms }
+
+    fun waveAt(fraction: Float): Float {
+        if (bars.isEmpty()) return 0.5f
+        val x = (fraction * bars.size - 0.5f).coerceIn(0f, (bars.size - 1).toFloat())
+        val i = x.toInt()
+        val t = x - i
+        val a = bars[i]
+        val b = bars[(i + 1).coerceAtMost(bars.lastIndex)]
+        return a + (b - a) * t
+    }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(84.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .pointerInput(enabled, songLength, lengthMs) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
-                    val center = offset.x / size.width * songLength
-                    latestOnChange(snapped(center - lengthMs / 2f))
+                    // Tap: center the clip on the moment you tapped
+                    val msPerPx = visibleSpan / size.width
+                    val left = position.value - (visibleSpan - lengthMs) / 2f
+                    val tapped = left + offset.x * msPerPx
+                    val target = settleTarget(tapped - lengthMs / 2f)
+                    scope.launch { position.animateTo(target, tween(320, easing = FastOutSlowInEasing)) }
+                    latestOnChange(target.toLong())
                 }
             }
             .pointerInput(enabled, songLength, lengthMs) {
                 if (!enabled) return@pointerInput
-                var dragStart = 0f
+                val tracker = VelocityTracker()
+                var current = 0f
+                var lastLine = -1
+                fun settle(velocityPxPerSec: Float) {
+                    val msPerPx = visibleSpan / size.width
+                    scope.launch {
+                        position.updateBounds(0f, maxStart)
+                        if (abs(velocityPxPerSec) > 300f) {
+                            position.animateDecay(-velocityPxPerSec * msPerPx, exponentialDecay(frictionMultiplier = 2.2f))
+                        }
+                        val target = settleTarget(position.value)
+                        position.animateTo(target, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow))
+                        dragging = false
+                        latestOnChange(target.toLong())
+                    }
+                }
                 detectHorizontalDragGestures(
-                    onDragStart = { dragStart = latestStart.toFloat() },
+                    onDragStart = {
+                        dragging = true
+                        tracker.resetTracking()
+                        current = position.value
+                        lastLine = lineIndexAt(current)
+                        scope.launch { position.stop() }
+                    },
+                    onDragEnd = { settle(tracker.calculateVelocity().x) },
+                    onDragCancel = { settle(0f) },
                 ) { change, amount ->
                     change.consume()
-                    dragStart += amount / size.width * songLength
-                    latestOnChange(snapped(dragStart))
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val msPerPx = visibleSpan / size.width
+                    current = (current - amount * msPerPx).coerceIn(0f, maxStart)
+                    val next = current
+                    scope.launch { position.snapTo(next) }
+                    val line = lineIndexAt(next + 300f)
+                    if (line != lastLine) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        lastLine = line
+                    }
                 }
             }
             .testTag("clip_start_slider"),
     ) {
         val w = size.width
         val h = size.height
-        val count = bars.size.coerceAtLeast(1)
-        val barSlot = w / count
-        val barWidth = barSlot * 0.56f
-        val x0 = (startMs.toFloat() / songLength) * w
-        val x1 = ((startMs + lengthMs).toFloat() / songLength) * w
-        bars.forEachIndexed { i, value ->
-            val cx = barSlot * (i + 0.5f)
-            val bh = (h - 18f) * value
+        val pos = position.value
+        val msPerPx = visibleSpan / w
+        val left = pos - (visibleSpan - lengthMs) / 2f
+        val boxLeft = (pos - left) / msPerPx
+        val boxRight = (pos + lengthMs - left) / msPerPx
+
+        // Waveform bars (time-anchored, so they slide as you drag)
+        val firstBar = kotlin.math.floor(left / (barStepPx * msPerPx)).toInt()
+        val lastBar = kotlin.math.ceil((left + visibleSpan) / (barStepPx * msPerPx)).toInt()
+        val barWidth = barStepPx * 0.55f
+        for (k in firstBar..lastBar) {
+            val t = k * barStepPx * msPerPx
+            if (t < 0f || t > songLength) continue
+            val x = (t - left) / msPerPx
+            val value = waveAt(t / songLength)
+            val bh = (h - 26f) * (0.18f + value * 0.82f)
             drawRoundRect(
-                color = if (cx in x0..x1) accent else idle,
-                topLeft = Offset(cx - barWidth / 2f, (h - bh) / 2f),
+                color = if (x in boxLeft..boxRight) accent else idle,
+                topLeft = Offset(x - barWidth / 2f, (h - bh) / 2f),
                 size = Size(barWidth, bh),
                 cornerRadius = CornerRadius(barWidth / 2f),
             )
         }
-        val boxWidth = (x1 - x0).coerceAtLeast(strokePx * 4)
+        // Lyric line starts
+        latestLines.forEach { ms ->
+            val x = (ms - left) / msPerPx
+            if (x in 0f..w) {
+                drawCircle(
+                    color = if (x in boxLeft..boxRight) accent else idle.copy(alpha = 0.9f),
+                    radius = strokePx * 1.4f,
+                    center = Offset(x, strokePx * 3f),
+                )
+            }
+        }
+        // The fixed clip box
+        val boxWidth = (boxRight - boxLeft).coerceAtLeast(strokePx * 4)
         drawRoundRect(
-            color = accent.copy(alpha = 0.14f),
-            topLeft = Offset(x0, 0f),
+            color = accent.copy(alpha = 0.12f),
+            topLeft = Offset(boxLeft, 0f),
             size = Size(boxWidth, h),
-            cornerRadius = CornerRadius(14f),
+            cornerRadius = CornerRadius(18f),
         )
         drawRoundRect(
             color = accent,
-            topLeft = Offset(x0, strokePx / 2f),
-            size = Size(boxWidth, h - strokePx),
-            cornerRadius = CornerRadius(14f),
-            style = Stroke(width = strokePx),
+            topLeft = Offset(boxLeft + strokePx / 2f, strokePx / 2f),
+            size = Size(boxWidth - strokePx, h - strokePx),
+            cornerRadius = CornerRadius(18f),
+            style = Stroke(width = strokePx * 1.3f),
         )
-        // Grip ticks on the left & right edges of the selection frame
-        val gripHeight = h * 0.34f
-        val gripY = (h - gripHeight) / 2f
-        drawLine(accent, Offset(x0 + strokePx * 1.5f, gripY), Offset(x0 + strokePx * 1.5f, gripY + gripHeight), strokeWidth = strokePx * 1.3f)
-        drawLine(accent, Offset(x0 + boxWidth - strokePx * 1.5f, gripY), Offset(x0 + boxWidth - strokePx * 1.5f, gripY + gripHeight), strokeWidth = strokePx * 1.3f)
-
         if (playhead != null) {
-            val px = x0 + boxWidth * playhead.coerceIn(0f, 1f)
-            drawLine(Color.White, Offset(px, 4f), Offset(px, h - 4f), strokeWidth = strokePx * 1.2f)
+            val px = boxLeft + boxWidth * playhead.coerceIn(0f, 1f)
+            drawLine(Color.White, Offset(px, 6f), Offset(px, h - 6f), strokeWidth = strokePx * 1.2f)
+        }
+    }
+}
+
+/** The whole song as a thin bar with the clip marked; tap anywhere to move the clip there. */
+@Composable
+private fun ClipOverview(
+    songLength: Long,
+    startMs: Long,
+    lengthMs: Long,
+    accent: Color,
+    track: Color,
+    enabled: Boolean,
+    onJump: (Long) -> Unit,
+) {
+    val latestOnJump by rememberUpdatedState(onJump)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .pointerInput(enabled, songLength) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset -> latestOnJump((offset.x / size.width * songLength).toLong()) }
+            }
+            .testTag("clip_overview"),
+    ) {
+        val w = size.width
+        val barH = size.height * 0.32f
+        val top = (size.height - barH) / 2f
+        drawRoundRect(track, Offset(0f, top), Size(w, barH), CornerRadius(barH / 2f))
+        val x0 = startMs.toFloat() / songLength * w
+        val x1 = (startMs + lengthMs).toFloat() / songLength * w
+        drawRoundRect(
+            accent,
+            Offset(x0, 0f),
+            Size((x1 - x0).coerceAtLeast(size.height * 0.4f), size.height),
+            CornerRadius(size.height / 2f),
+        )
+    }
+}
+
+/**
+ * The song's lyrics with their times; tap a line to start the clip there. Lines inside the
+ * current clip are highlighted, and the list follows the clip as it moves.
+ */
+@Composable
+private fun ClipLyricPicker(
+    lines: List<LyricLine>,
+    startMs: Long,
+    lengthMs: Long,
+    enabled: Boolean,
+    onPick: (LyricLine) -> Unit,
+) {
+    val shown = remember(lines) { lines.filter { it.text.isNotBlank() } }
+    val listState = rememberLazyListState()
+    val firstInClip = remember(shown, startMs) {
+        shown.indexOfFirst { it.timestampMs >= startMs - 400L }.let { if (it < 0) shown.lastIndex else it }
+    }
+    LaunchedEffect(firstInClip) {
+        if (firstInClip >= 0 && !listState.isScrollInProgress) {
+            listState.animateScrollToItem((firstInClip - 1).coerceAtLeast(0))
+        }
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(216.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .testTag("clip_lyric_picker"),
+    ) {
+        itemsIndexed(shown, key = { index, line -> "${index}_${line.timestampMs}" }) { index, line ->
+            val inClip = line.timestampMs >= startMs - 400L && line.timestampMs < startMs + lengthMs
+            val isFirst = index == firstInClip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isFirst) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .clickable(enabled = enabled) { onPick(line) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("clip_lyric_$index"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    formatDuration(line.timestampMs),
+                    style = TimecodeTextStyle,
+                    color = if (inClip) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(48.dp),
+                )
+                Text(
+                    line.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (inClip) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = if (inClip) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -85,7 +87,7 @@ internal class StoryPainter(
     private val lyricsTop = when (storyStyle) {
         StoryStyle.CLASSIC -> cardTop + pad + headerCover + 48f
         StoryStyle.VINYL -> cardTop + pad + 320f + 136f
-        StoryStyle.CANVAS -> 870f
+        StoryStyle.CANVAS -> 900f
     }
     private val lyricsBottom = when (storyStyle) {
         StoryStyle.CANVAS -> ClipExporter.CARD_HEIGHT - 270f
@@ -151,8 +153,13 @@ internal class StoryPainter(
         val first = if (moving) (active - 2).coerceAtLeast(0) else settledFirst
         val shift = if (moving && active - 2 >= 0) (layoutOf(active - 2).height + lyricGap) * eased else 0f
 
-        canvas.save()
-        canvas.clipRect(innerLeft - 8f, lyricsTop - 10f, innerRight + 8f, lyricsBottom)
+        // Lyrics go in their own layer so the top and bottom can fade to transparent:
+        // painting the fades in a solid color left visible bands on gradient backgrounds
+        val layerLeft = innerLeft - 12f
+        val layerRight = innerRight + 12f
+        val layerTop = lyricsTop - 10f
+        val saved = canvas.saveLayer(layerLeft, layerTop, layerRight, lyricsBottom, null)
+        canvas.clipRect(layerLeft, layerTop, layerRight, lyricsBottom)
         var y = restY - shift
         var index = first
         while (index < lines.size && y < lyricsBottom) {
@@ -170,13 +177,27 @@ internal class StoryPainter(
             y += layout.height + lyricGap
             index++
         }
-        canvas.restore()
+        eraseEdges(canvas, layerLeft, layerRight, layerTop, lyricsTop + 44f, lyricsBottom - 110f, lyricsBottom)
+        canvas.restoreToCount(saved)
+    }
 
-        val fadeLeft = if (storyStyle == StoryStyle.CANVAS) 0f else cardLeft
-        val fadeRight = if (storyStyle == StoryStyle.CANVAS) ClipExporter.CARD_WIDTH.toFloat() else cardRight
-        val fadeBase = if (storyStyle == StoryStyle.CANVAS) canvasMidColor() else cardColor
-        fade(canvas, fadeLeft, fadeRight, lyricsTop - 10f, lyricsTop + 40f, fadeBase, fromCard = true)
-        fade(canvas, fadeLeft, fadeRight, lyricsBottom - 96f, lyricsBottom, fadeBase, fromCard = false)
+    /** Fades the current layer to transparent between [fadeInTop]..[fadeInBottom] and [fadeOutTop]..[fadeOutBottom]. */
+    private fun eraseEdges(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        fadeInTop: Float,
+        fadeInBottom: Float,
+        fadeOutTop: Float,
+        fadeOutBottom: Float,
+    ) {
+        val eraser = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        }
+        eraser.shader = LinearGradient(0f, fadeInTop, 0f, fadeInBottom, black, 0x00000000, Shader.TileMode.CLAMP)
+        canvas.drawRect(left, fadeInTop, right, fadeInBottom, eraser)
+        eraser.shader = LinearGradient(0f, fadeOutTop, 0f, fadeOutBottom, 0x00000000, black, Shader.TileMode.CLAMP)
+        canvas.drawRect(left, fadeOutTop, right, fadeOutBottom, eraser)
     }
 
     private fun drawPlainLyricsStatic(canvas: Canvas) {
@@ -186,8 +207,8 @@ internal class StoryPainter(
             color = primaryInk
         }
         val alignment = if (storyStyle == StoryStyle.CANVAS) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
-        canvas.save()
-        canvas.clipRect(innerLeft - 6f, lyricsTop - 8f, innerRight + 6f, lyricsBottom)
+        val saved = canvas.saveLayer(innerLeft - 12f, lyricsTop - 8f, innerRight + 12f, lyricsBottom, null)
+        canvas.clipRect(innerLeft - 12f, lyricsTop - 8f, innerRight + 12f, lyricsBottom)
         var y = lyricsTop
         for (line in plainExcerpt) {
             if (y >= lyricsBottom) break
@@ -204,7 +225,8 @@ internal class StoryPainter(
             canvas.restore()
             y += layout.height + 24f
         }
-        canvas.restore()
+        eraseEdges(canvas, innerLeft - 12f, innerRight + 12f, lyricsTop - 8f, lyricsTop - 8f, lyricsBottom - 110f, lyricsBottom)
+        canvas.restoreToCount(saved)
     }
 
     private fun drawProgressBar(canvas: Canvas, fraction: Float) {
@@ -229,35 +251,6 @@ internal class StoryPainter(
             radius,
             radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = primaryInk },
-        )
-    }
-
-    private fun fade(
-        canvas: Canvas,
-        left: Float,
-        right: Float,
-        top: Float,
-        bottom: Float,
-        solid: Int,
-        fromCard: Boolean,
-    ) {
-        val clear = ColorUtils.setAlphaComponent(solid, 0)
-        canvas.drawRect(
-            left,
-            top,
-            right,
-            bottom,
-            Paint().apply {
-                shader = LinearGradient(
-                    0f,
-                    top,
-                    0f,
-                    bottom,
-                    if (fromCard) solid else clear,
-                    if (fromCard) clear else solid,
-                    Shader.TileMode.CLAMP,
-                )
-            },
         )
     }
 
@@ -358,16 +351,21 @@ internal class StoryPainter(
             canvas.drawText(title, 0, title.length, textLeft, coverRect.top + 64f, titlePaint)
             canvas.drawText(artist, 0, artist.length, textLeft, coverRect.top + 116f, artistPaint)
         } else {
-            val coverSize = innerWidth.coerceAtMost(740f)
+            // No lyrics: the cover is the hero — big, centered, with a soft glow of its color
+            val coverSize = innerWidth.coerceAtMost(700f)
             val coverLeft = (w - coverSize) / 2f
-            val coverRect = RectF(coverLeft, cardTop + pad, coverLeft + coverSize, cardTop + pad + coverSize)
+            val coverTop = cardTop + pad + 20f
+            val coverRect = RectF(coverLeft, coverTop, coverLeft + coverSize, coverTop + coverSize)
+            drawGlow(canvas, coverRect.centerX(), coverRect.centerY(), coverSize * 0.78f)
             drawCover(canvas, coverRect, 32f)
-            titlePaint.textSize = 54f
+            titlePaint.textSize = 56f
+            titlePaint.textAlign = Paint.Align.CENTER
             artistPaint.textSize = 38f
+            artistPaint.textAlign = Paint.Align.CENTER
             val title = TextUtils.ellipsize(song.title, titlePaint, innerWidth, TextUtils.TruncateAt.END)
             val artist = TextUtils.ellipsize(song.artist, artistPaint, innerWidth, TextUtils.TruncateAt.END)
-            canvas.drawText(title, 0, title.length, innerLeft, coverRect.bottom + 78f, titlePaint)
-            canvas.drawText(artist, 0, artist.length, innerLeft, coverRect.bottom + 132f, artistPaint)
+            canvas.drawText(title, 0, title.length, w / 2f, coverRect.bottom + 92f, titlePaint)
+            canvas.drawText(artist, 0, artist.length, w / 2f, coverRect.bottom + 146f, artistPaint)
         }
 
         if (hasPlainLyrics) {
@@ -467,8 +465,8 @@ internal class StoryPainter(
             },
         )
 
-        val coverSize = if (hasAnyLyrics) 440f else 660f
-        val coverTop = if (hasAnyLyrics) 230f else 390f
+        val coverSize = if (hasAnyLyrics) 400f else 720f
+        val coverTop = if (hasAnyLyrics) 240f else 360f
         val coverRect = RectF((w - coverSize) / 2f, coverTop, (w + coverSize) / 2f, coverTop + coverSize)
         drawCover(canvas, coverRect, 36f)
 
@@ -527,6 +525,22 @@ internal class StoryPainter(
             right,
             footerY,
             timePaint,
+        )
+    }
+
+    /** A soft halo of the card color, lighter in the middle, behind a cover. */
+    private fun drawGlow(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        val light = ColorUtils.blendARGB(cardColor, white, if (isLightCard) 0.0f else 0.22f)
+        canvas.drawCircle(
+            cx, cy, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx, cy, radius,
+                    intArrayOf(ColorUtils.setAlphaComponent(light, 120), ColorUtils.setAlphaComponent(light, 0)),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            },
         )
     }
 
