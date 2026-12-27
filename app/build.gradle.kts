@@ -52,6 +52,9 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // Android runs "debuggable" apps in a slow mode (no ahead-of-time compiling, no baseline
+      // profiles), which makes Compose stutter. Set this back to true only to attach a debugger.
+      isDebuggable = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -66,6 +69,8 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  // Non-debuggable builds run an extra lint pass on every build; keep AI Studio builds quick
+  lint { checkReleaseBuilds = false }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -106,7 +111,6 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.palette.ktx)
-  implementation(libs.haze)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)

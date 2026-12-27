@@ -211,7 +211,7 @@ private fun AlbumGridItem(
                     .aspectRatio(1f),
                 shape = RoundedCornerShape(20.dp),
                 iconSize = 40.dp,
-                artworkSize = 320.dp,
+                artworkSize = 180.dp,
                 crossfade = false,
             )
             if (onPlay != null) {
@@ -287,7 +287,7 @@ private fun AlbumListItem(
             modifier = Modifier.size(64.dp),
             shape = RoundedCornerShape(14.dp),
             iconSize = 26.dp,
-            artworkSize = 128.dp,
+            artworkSize = 64.dp,
             crossfade = false,
         )
         Spacer(modifier = Modifier.width(14.dp))

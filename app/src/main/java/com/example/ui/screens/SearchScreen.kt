@@ -986,7 +986,7 @@ private fun BestMatchCard(
                 modifier = Modifier.size(64.dp),
                 shape = if (isCircle) CircleShape else RoundedCornerShape(14.dp),
                 iconSize = 26.dp,
-                artworkSize = 128.dp,
+                artworkSize = 64.dp,
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1105,7 +1105,7 @@ private fun ResultRow(
             modifier = Modifier.size(52.dp),
             shape = if (roundArtwork) CircleShape else RoundedCornerShape(14.dp),
             iconSize = 22.dp,
-            artworkSize = 104.dp,
+            artworkSize = 52.dp,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

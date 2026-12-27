@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -243,20 +244,22 @@ private fun SyncedLyricsList(
 
 internal fun Modifier.verticalEdgeFadeMask(): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
+    .drawWithCache {
         val fadeHeightPx = 36.dp.toPx().coerceAtMost(size.height / 4f)
-        if (size.height > 0f && fadeHeightPx > 0f) {
+        val mask = if (size.height > 0f && fadeHeightPx > 0f) {
             val topStop = (fadeHeightPx / size.height).coerceIn(0f, 0.45f)
             val bottomStop = (1f - fadeHeightPx / size.height).coerceIn(0.55f, 1f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    topStop to Color.Black,
-                    bottomStop to Color.Black,
-                    1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstIn,
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                topStop to Color.Black,
+                bottomStop to Color.Black,
+                1f to Color.Transparent,
             )
+        } else {
+            null
+        }
+        onDrawWithContent {
+            drawContent()
+            if (mask != null) drawRect(brush = mask, blendMode = BlendMode.DstIn)
         }
     }

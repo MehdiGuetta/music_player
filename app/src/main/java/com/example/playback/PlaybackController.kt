@@ -623,7 +623,7 @@ class PlaybackController(
                 if (!controller.isPlaying) break
                 updatePositionFromController(controller)
                 val now = System.currentTimeMillis()
-                if (now - lastPersistedTimeMs > 3_000L) {
+                if (now - lastPersistedTimeMs > POSITION_SAVE_INTERVAL_MS) {
                     lastPersistedTimeMs = now
                     persistPositionNow()
                 }
@@ -692,6 +692,8 @@ class PlaybackController(
     companion object {
         private const val EXTRA_QUEUE_UID = "resonance_queue_uid"
         const val EXTRA_DURATION_MS = "resonance_duration_ms"
+        /** How often the position is saved while playing (pause, seek and song changes save at once). */
+        private const val POSITION_SAVE_INTERVAL_MS = 10_000L
         const val POSITION_TICK_NOW_PLAYING_MS = 250L
         const val POSITION_TICK_DEFAULT_MS = 1_000L
 

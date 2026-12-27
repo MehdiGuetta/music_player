@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawWithContent
 import com.example.ui.screens.SearchTab
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.HomeScreen
@@ -465,7 +468,15 @@ internal fun ResonanceAppContent(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
+        // While Now Playing fully covers the app, the screens behind it are not drawn at all
+        val nowPlayingDrag = remember { mutableFloatStateOf(0f) }
+        val nowPlayingSheet = remember { mutableStateOf<State<Float>?>(null) }
+
         Scaffold(
+            modifier = Modifier.drawWithContent {
+                val covered = (nowPlayingSheet.value?.value ?: 0f) >= 1f && nowPlayingDrag.floatValue <= 0f
+                if (!covered) drawContent()
+            },
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
         ) { innerPadding ->
@@ -525,11 +536,14 @@ internal fun ResonanceAppContent(
                             .fillMaxWidth(),
                     ) {
                         val hasMiniPlayer = playbackState.currentSong != null
-                        val contentBottomPadding = if (useNavigationRail || isSearchScreen) {
-                            PaddingValues(0.dp)
-                        } else {
-                            PaddingValues(bottom = 12.dp + 64.dp + if (hasMiniPlayer) 68.dp else 0.dp)
-                        }
+                        // Kept in a state so a change does not make NavHost rebuild its whole graph
+                        val contentBottomPadding by rememberUpdatedState(
+                            if (useNavigationRail || isSearchScreen) {
+                                PaddingValues(0.dp)
+                            } else {
+                                PaddingValues(bottom = 12.dp + 64.dp + if (hasMiniPlayer) 68.dp else 0.dp)
+                            },
+                        )
                         val openSongMenu: (Song, ((String) -> Unit)?) -> Unit = remember {
                             { song, removeCb ->
                                 menuSong = song
@@ -949,7 +963,6 @@ internal fun ResonanceAppContent(
 
         // Dim layer behind Now Playing: fades in and out with it, and lightens while the card
         // is dragged down. Lives here (not inside Now Playing) so it can never stay stuck.
-        val nowPlayingDrag = remember { mutableFloatStateOf(0f) }
         LaunchedEffect(showNowPlaying) {
             if (showNowPlaying) nowPlayingDrag.floatValue = 0f
         }
@@ -972,14 +985,18 @@ internal fun ResonanceAppContent(
             enter = Motion.sheetEnter,
             exit = Motion.sheetExit,
         ) {
-            val nowPlayingSheetProgress by rememberSheetProgress()
+            val nowPlayingSheetProgress = rememberSheetProgress()
+            DisposableEffect(nowPlayingSheetProgress) {
+                nowPlayingSheet.value = nowPlayingSheetProgress
+                onDispose { nowPlayingSheet.value = null }
+            }
             val currentSong = playbackState.currentSong
             if (currentSong != null) {
                 val onToggleCurrentFavorite = remember(currentSong.id, viewModel) {
                     { viewModel.toggleFavorite(currentSong.id) }
                 }
                 NowPlayingScreen(
-                    sheetProgress = { nowPlayingSheetProgress },
+                    sheetProgress = { nowPlayingSheetProgress.value },
                     onDragProgress = { nowPlayingDrag.floatValue = it },
                     playbackState = playbackState,
                     positionStateFlow = viewModel.playbackPositionState,

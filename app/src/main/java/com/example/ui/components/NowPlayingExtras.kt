@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.CompositingStrategy
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.widget.Toast
@@ -865,18 +867,22 @@ fun FullScreenLyrics(
     onOpenLyricsTools: () -> Unit,
     onEditLyrics: (() -> Unit)? = null,
     lyricsOffsetMs: Long = 0L,
+    /** How far the screen is pulled down, in px (the player behind is only drawn when needed). */
+    onDragOffset: (Float) -> Unit = {},
 ) {
     val accent = backgroundColor ?: MaterialTheme.colorScheme.primary
     // Kept fairly dark so white lyrics stay readable even on bright covers
     // Same look as the "Lyrics preview" card: the cover's hue, deep and calm, fading darker
     val surface = remember(backgroundColor) { lyricsSurfaceColor(backgroundColor) }
-    val animatedSurface by animateColorAsState(
+    // Read only while drawing, so a color change does not rebuild the lyrics on every frame
+    val animatedSurface = animateColorAsState(
         targetValue = surface,
         animationSpec = tween(durationMillis = 600, easing = Motion.Standard),
         label = "lyrics_surface",
     )
-    val deepSurface = Color.Black.copy(alpha = 0.34f).compositeOver(animatedSurface)
-    val bottomSurface = Color.Black.copy(alpha = 0.48f).compositeOver(animatedSurface)
+    val panelSurface = remember(surface) {
+        Color.Black.copy(alpha = 0.40f).compositeOver(Color.Black.copy(alpha = 0.34f).compositeOver(surface))
+    }
 
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
     // Long gaps between two lines (instrumental parts with no marker) get a break line, so the
@@ -991,6 +997,10 @@ fun FullScreenLyrics(
 
     // Swipe down on the header (or pull down at the top of the lyrics) to close
     var closeOffset by remember { mutableFloatStateOf(0f) }
+    val latestOnDragOffset by rememberUpdatedState(onDragOffset)
+    LaunchedEffect(Unit) {
+        snapshotFlow { closeOffset }.collect { latestOnDragOffset(it) }
+    }
     val closeThresholdPx = with(density) { 110.dp.toPx() }
     val latestOnClose by rememberUpdatedState(onClose)
     val closeDistancePx = with(density) { 900.dp.toPx() }
@@ -1108,7 +1118,18 @@ fun FullScreenLyrics(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, closeOffset.roundToInt()) }
-            .background(Brush.verticalGradient(listOf(animatedSurface, deepSurface, bottomSurface)))
+            .drawBehind {
+                val top = animatedSurface.value
+                drawRect(
+                    Brush.verticalGradient(
+                        listOf(
+                            top,
+                            Color.Black.copy(alpha = 0.34f).compositeOver(top),
+                            Color.Black.copy(alpha = 0.48f).compositeOver(top),
+                        ),
+                    ),
+                )
+            }
             .pointerInput(Unit) { detectTapGestures {} }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("full_screen_lyrics"),
@@ -1165,7 +1186,7 @@ fun FullScreenLyrics(
                         .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp),
                     iconSize = 18.dp,
-                    artworkSize = 84.dp,
+                    artworkSize = 42.dp,
                 )
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -1695,16 +1716,6 @@ fun FullScreenLyrics(
                             )
 
                             1 -> {
-                                val pulseTransition = rememberInfiniteTransition(label = "instrumental_pulse")
-                                val instrumentalPulse by pulseTransition.animateFloat(
-                                    initialValue = 0.55f,
-                                    targetValue = 1f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(900),
-                                        repeatMode = RepeatMode.Reverse,
-                                    ),
-                                    label = "instrumental_dots_alpha",
-                                )
                                 val firstTimestampMs = lines.firstOrNull()?.timestampMs
                                 val isIntro = activeIndex == -1 && firstTimestampMs != null && firstTimestampMs > 1_500L && !selectionMode
                                 val queryTrimmed = searchQuery.trim()
@@ -1758,7 +1769,7 @@ fun FullScreenLyrics(
                                                 isSearchHit -> 0.85f
                                                 else -> 0.28f
                                             }
-                                            isActive -> if (isBlankInstrumental) instrumentalPulse else 1f
+                                            isActive -> 1f
                                             manualScrollActive -> 0.82f
                                             distance == 1 -> 0.48f
                                             distance == 2 -> 0.40f
@@ -1766,10 +1777,11 @@ fun FullScreenLyrics(
                                             distance == -1 -> 0.36f
                                             else -> 0.30f
                                         }
-                                        val animatedTextColor by animateColorAsState(
-                                            targetValue = Color.White.copy(alpha = baseAlpha),
+                                        // Applied on the GPU: the text is not rebuilt while lines fade
+                                        val lineAlpha = animateFloatAsState(
+                                            targetValue = baseAlpha,
                                             animationSpec = tween(durationMillis = 450, easing = Motion.Standard),
-                                            label = "fs_lyric_color_$index",
+                                            label = "fs_lyric_alpha_$index",
                                         )
                                         val scale by animateFloatAsState(
                                             targetValue = if (isActive && !selectionMode) 1f else INACTIVE_LINE_SCALE,
@@ -1866,7 +1878,7 @@ fun FullScreenLyrics(
                                             } else Text(
                                                 text = line.text,
                                                 fontFamily = LyricsFont,
-                                                color = animatedTextColor,
+                                                color = Color.White,
                                                 fontSize = (LYRIC_FONT_SIZE * fontScale).sp,
                                                 lineHeight = (LYRIC_LINE_HEIGHT * fontScale).sp,
                                                 letterSpacing = (-0.6).sp,
@@ -1875,6 +1887,10 @@ fun FullScreenLyrics(
                                                 onTextLayout = { layoutHolder.value = it },
                                                 modifier = Modifier
                                                     .weight(1f)
+                                                    .graphicsLayer {
+                                                        alpha = lineAlpha.value
+                                                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                                                    }
                                                     .drawWithContent {
                                                         val layout = layoutHolder.value
                                                         if (karaoke && layout != null) {
@@ -2128,7 +2144,7 @@ fun FullScreenLyrics(
                 onSkipPrevious = onSkipPrevious,
                 onToggleFavorite = onToggleFavorite,
                 onOpenLyricsTools = onOpenLyricsTools,
-                panelColor = Color.Black.copy(alpha = 0.40f).compositeOver(deepSurface),
+                panelColor = panelSurface,
             )
         }
     }
@@ -2577,7 +2593,8 @@ private fun InstrumentalBreak(
         }
         val span = (endMs - startMs).coerceAtLeast(500L).toFloat()
         positionStateFlow.collectLatest { pos ->
-            remainingMs = (endMs - pos.currentPositionMs).coerceAtLeast(0L)
+            // Whole seconds: the label only changes once a second
+            remainingMs = (endMs - pos.currentPositionMs).coerceAtLeast(0L) / 1_000L * 1_000L
             val target = ((pos.currentPositionMs - startMs) / span).coerceIn(0f, 1f)
             if (abs(target - progress.value) > 0.04f) progress.snapTo(target)
             if (isPlaying && progress.value < 1f) {

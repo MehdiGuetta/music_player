@@ -292,7 +292,7 @@ private fun PlaylistHeader(
             modifier = Modifier.size(120.dp),
             shape = RoundedCornerShape(22.dp),
             iconSize = 48.dp,
-            artworkSize = 280.dp,
+            artworkSize = 120.dp,
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(

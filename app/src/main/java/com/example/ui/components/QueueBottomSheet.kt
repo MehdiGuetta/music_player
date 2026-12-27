@@ -506,7 +506,7 @@ private fun NowPlayingQueueCard(song: Song, isPlaying: Boolean, modifier: Modifi
             modifier = Modifier.size(54.dp),
             shape = RoundedCornerShape(8.dp),
             iconSize = 22.dp,
-            artworkSize = 96.dp,
+            artworkSize = 54.dp,
             crossfade = false,
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -561,7 +561,7 @@ private fun QueueSongRow(
                 .graphicsLayer { alpha = contentAlpha },
             shape = RoundedCornerShape(6.dp),
             iconSize = 20.dp,
-            artworkSize = 96.dp,
+            artworkSize = 54.dp,
             crossfade = false,
         )
         Spacer(modifier = Modifier.width(14.dp))

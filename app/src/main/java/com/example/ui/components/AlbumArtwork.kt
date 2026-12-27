@@ -47,7 +47,8 @@ fun AlbumArtwork(
         with(density) { artworkSize.roundToPx().coerceAtLeast(1) }
     }
     val embeddedModel: Any? = song?.fallbackDrawableResId ?: song?.artworkUri
-    val onlineUrl = onlineArtworkUrl(LocalOnlineArtwork.current, song)
+    val onlineArtwork = LocalOnlineArtwork.current
+    val onlineUrl = remember(onlineArtwork, song) { onlineArtworkUrl(onlineArtwork, song) }
     val requestOnlineArtwork = LocalRequestOnlineArtwork.current
     // Falls back to a cover found online when the file has no embedded artwork.
     // Covers already known to be missing are not asked for again (each failed lookup made Android
@@ -75,6 +76,8 @@ fun AlbumArtwork(
                     // Covers fade in softly instead of popping (Coil skips this for cached images)
                     .crossfade(if (crossfade) 250 else 140)
                     .memoryCachePolicy(CachePolicy.ENABLED)
+                    // Show the small cover already in memory while the bigger one loads
+                    .placeholderMemoryCacheKey(modelData.toString())
                     .build()
             }
             val painter = rememberAsyncImagePainter(model = imageRequest)

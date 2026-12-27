@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.Spring
 import com.example.ui.Motion
 import android.content.Intent
@@ -230,13 +236,31 @@ fun NowPlayingScreen(
 
     // Background tinted with the main color of the cover art
     val artworkColor = rememberArtworkColor(song)
-    val tint by animateColorAsState(
+    // Read only while drawing: animating it must not rebuild the whole player on every frame
+    val tint = animateColorAsState(
         targetValue = artworkColor?.copy(alpha = 0.6f) ?: Color.Transparent,
         animationSpec = tween(durationMillis = 600),
         label = "now_playing_artwork_tint",
     )
     val audioTechSpec = rememberAudioTechSpec(song)
     val latestOnCollapse by rememberUpdatedState(onCollapse)
+
+    // Lyrics preview and "next in queue" sit below the fold: they are built once the opening
+    // animation is over, so opening the player stays smooth
+    var showBelowFold by remember {
+        mutableStateOf(Snapshot.withoutReadObservation { sheetProgress() } >= 0.999f)
+    }
+    val latestSheetProgress by rememberUpdatedState(sheetProgress)
+    LaunchedEffect(Unit) {
+        if (!showBelowFold) {
+            snapshotFlow { latestSheetProgress() >= 0.999f }.first { it }
+            showBelowFold = true
+        }
+    }
+    val pageScroll = rememberScrollState()
+    // Set while the lyrics screen is open; when it fully covers the player, the player is not drawn
+    val lyricsSheet = remember { mutableStateOf<State<Float>?>(null) }
+    val lyricsDrag = remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -336,16 +360,21 @@ fun NowPlayingScreen(
                 .offset { IntOffset(0, dismissOffset.roundToInt()) }
                 .sheetSurface(
                     progress = sheetProgress,
-                    dragCornerPx = { (dismissOffset / 36f).coerceIn(0f, 1f) * cornerPx },
+                    // Never larger than the drag, so the bottom corners stay off screen
+                    dragCornerPx = { dismissOffset.coerceIn(0f, cornerPx) },
                 )
                 .background(MaterialTheme.colorScheme.background)
-                .background(Brush.verticalGradient(listOf(tint, Color.Transparent)))
+                .drawBehind { drawRect(Brush.verticalGradient(listOf(tint.value, Color.Transparent))) }
                 .nestedScroll(dismissConnection)
                 .testTag("now_playing_card"),
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawWithContent {
+                        val covered = (lyricsSheet.value?.value ?: 0f) >= 1f && lyricsDrag.floatValue <= 0f
+                        if (!covered) drawContent()
+                    }
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val artworkSize = minOf(maxWidth - 64.dp, (maxHeight - 410.dp).coerceAtLeast(210.dp))
@@ -355,7 +384,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = minContentHeight)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(pageScroll)
                         .padding(top = 6.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -643,35 +672,42 @@ fun NowPlayingScreen(
 
                     // Scroll down for a live lyrics preview (like Spotify)
                     Spacer(modifier = Modifier.height(30.dp))
-                    LyricsPreviewCard(
-                        lyricsState = lyricsState,
-                        positionStateFlow = positionStateFlow,
-                        coverColor = artworkColor,
-                        onShowLyrics = { showLyrics = true },
-                        onFindLyrics = { showLyricsTools = true },
-                        lyricsOffsetMs = lyricsOffsetMs,
-                        onEditLyrics = if (onSaveLyrics != null) {
-                            {
-                                if (onLoadLyricsText != null) {
-                                    onLoadLyricsText(song.id) { text -> editLyricsText = text }
-                                } else {
-                                    editLyricsText = ""
+                    if (showBelowFold) {
+                        LyricsPreviewCard(
+                            lyricsState = lyricsState,
+                            positionStateFlow = positionStateFlow,
+                            coverColor = artworkColor,
+                            onShowLyrics = { showLyrics = true },
+                            onFindLyrics = { showLyricsTools = true },
+                            // No gliding while nobody can see it
+                            animateFollow = { !showLyrics && pageScroll.value > 0 },
+                            lyricsOffsetMs = lyricsOffsetMs,
+                            onEditLyrics = if (onSaveLyrics != null) {
+                                {
+                                    if (onLoadLyricsText != null) {
+                                        onLoadLyricsText(song.id) { text -> editLyricsText = text }
+                                    } else {
+                                        editLyricsText = ""
+                                    }
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    // What plays next, with a shortcut to the full queue
-                    Spacer(modifier = Modifier.height(14.dp))
-                    UpNextCard(
-                        queueItems = playbackState.queueItems,
-                        upNextIndices = playbackState.upNextIndices,
-                        onOpenQueue = { showQueueSheet = true },
-                        onJumpToIndex = onJumpToQueueIndex,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        // What plays next, with a shortcut to the full queue
+                        Spacer(modifier = Modifier.height(14.dp))
+                        UpNextCard(
+                            queueItems = playbackState.queueItems,
+                            upNextIndices = playbackState.upNextIndices,
+                            onOpenQueue = { showQueueSheet = true },
+                            onJumpToIndex = onJumpToQueueIndex,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    } else {
+                        // Same room as the cards, so nothing above moves when they appear
+                        Spacer(modifier = Modifier.height(420.dp))
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -682,11 +718,16 @@ fun NowPlayingScreen(
                 enter = Motion.sheetEnter,
                 exit = Motion.sheetExit,
             ) {
-                val lyricsSheetProgress by rememberSheetProgress()
+                val lyricsSheetProgress = rememberSheetProgress()
+                DisposableEffect(lyricsSheetProgress) {
+                    lyricsDrag.floatValue = 0f
+                    lyricsSheet.value = lyricsSheetProgress
+                    onDispose { lyricsSheet.value = null }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .sheetSurface(progress = { lyricsSheetProgress }),
+                        .sheetSurface(progress = { lyricsSheetProgress.value }),
                 ) {
                     FullScreenLyrics(
                         song = song,
@@ -701,6 +742,7 @@ fun NowPlayingScreen(
                         onSkipPrevious = onSkipPrevious,
                         onToggleFavorite = onToggleFavorite,
                         onClose = { showLyrics = false },
+                        onDragOffset = { lyricsDrag.floatValue = it },
                         onOpenLyricsTools = { showLyricsTools = true },
                         lyricsOffsetMs = lyricsOffsetMs,
                         onEditLyrics = if (onSaveLyrics != null) {
@@ -1000,15 +1042,15 @@ private fun ArtworkCarousel(
         contentAlignment = Alignment.Center,
     ) {
         previous?.let { song ->
-            CarouselCover(song, artworkSize, translationX = offsetX.value - pagePx)
+            CarouselCover(song, artworkSize, offsetPx = { offsetX.value - pagePx })
         }
         next?.let { song ->
-            CarouselCover(song, artworkSize, translationX = offsetX.value + pagePx)
+            CarouselCover(song, artworkSize, offsetPx = { offsetX.value + pagePx })
         }
         CarouselCover(
             song = current,
             size = artworkSize,
-            translationX = offsetX.value,
+            offsetPx = { offsetX.value },
             modifier = Modifier.testTag("now_playing_cover_art"),
         )
     }
@@ -1018,7 +1060,7 @@ private fun ArtworkCarousel(
 private fun CarouselCover(
     song: Song,
     size: Dp,
-    translationX: Float,
+    offsetPx: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val coverShape = RoundedCornerShape(18.dp)
@@ -1027,11 +1069,11 @@ private fun CarouselCover(
         modifier = modifier
             .size(size)
             .aspectRatio(1f)
-            .graphicsLayer { this.translationX = translationX }
+            .graphicsLayer { translationX = offsetPx() }
             .shadow(elevation = 18.dp, shape = coverShape, clip = false),
         shape = coverShape,
         iconSize = 72.dp,
-        artworkSize = size * 2,
+        artworkSize = size,
         crossfade = false,
     )
 }

@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
@@ -67,7 +68,7 @@ class PlaybackPreferencesRepository(private val context: Context) {
 
     val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
         prefs[Keys.RECENT_SEARCHES].orEmpty().split('\n').filter { it.isNotBlank() }
-    }
+    }.distinctUntilChanged()
 
     suspend fun addRecentSearch(query: String) {
         val trimmed = query.trim()
@@ -92,7 +93,7 @@ class PlaybackPreferencesRepository(private val context: Context) {
 
     val fetchOnlineCoversFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.FETCH_ONLINE_COVERS] ?: true
-    }
+    }.distinctUntilChanged()
 
     suspend fun saveFetchOnlineCovers(enabled: Boolean) {
         context.dataStore.edit { prefs ->
@@ -102,11 +103,11 @@ class PlaybackPreferencesRepository(private val context: Context) {
 
     val fadeSecondsFlow: Flow<Int> = context.dataStore.data.map { prefs ->
         (prefs[Keys.FADE_SECONDS] ?: 0).coerceIn(0, 12)
-    }
+    }.distinctUntilChanged()
 
     val normalizeVolumeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.NORMALIZE_VOLUME] ?: false
-    }
+    }.distinctUntilChanged()
 
     suspend fun saveFadeSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
@@ -126,23 +127,23 @@ class PlaybackPreferencesRepository(private val context: Context) {
         } ?: SortOption.TITLE
         val ascending = prefs[Keys.SORT_ASCENDING] ?: true
         LibrarySortPreferences(sortOption = sortOption, sortAscending = ascending)
-    }
+    }.distinctUntilChanged()
 
     val hideShortAudioFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.HIDE_SHORT_AUDIO] ?: true
-    }
+    }.distinctUntilChanged()
 
     val equalizerPreferencesFlow: Flow<EqualizerPreferences> = context.dataStore.data.map { prefs ->
         prefs.toEqualizerPreferences()
-    }
+    }.distinctUntilChanged()
 
     val fetchLyricsOnlineFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.FETCH_LYRICS_ONLINE] ?: true
-    }
+    }.distinctUntilChanged()
 
     val lyricsFolderUriFlow: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[Keys.LYRICS_FOLDER_URI]?.takeIf { it.isNotBlank() }
-    }
+    }.distinctUntilChanged()
 
     suspend fun getEqualizerPreferences(): EqualizerPreferences {
         return context.dataStore.data.first().toEqualizerPreferences()

@@ -163,7 +163,7 @@ private fun ArtistHeader(
             modifier = Modifier.size(136.dp),
             shape = CircleShape,
             iconSize = 48.dp,
-            artworkSize = 272.dp,
+            artworkSize = 136.dp,
             crossfade = false,
         )
 

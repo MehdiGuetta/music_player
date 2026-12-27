@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.toArgb
+import coil.request.CachePolicy
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -111,14 +113,23 @@ fun onlineArtworkUrl(map: Map<String, String>, song: Song?): String? =
 
 // ---------- Artwork color ----------
 
+/** Cover colors already worked out this session, so reopening the player does not redo the work. */
+private val ArtworkColorCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+private fun artworkColorKey(song: Song?, onlineUrl: String?): String? =
+    song?.let { "${it.fallbackDrawableResId ?: it.artworkUri ?: it.id}|${onlineUrl.orEmpty()}" }
+
 /** Main color of the song's cover (from the file, or the online cover), or null while loading / none. */
 @Composable
 fun rememberArtworkColor(song: Song?): Color? {
     val context = LocalContext.current
     val onlineUrl = onlineArtworkUrl(LocalOnlineArtwork.current, song)
-    var color by remember(song?.id, onlineUrl) { mutableStateOf<Color?>(null) }
+    val cacheKey = artworkColorKey(song, onlineUrl)
+    var color by remember(song?.id, onlineUrl) {
+        mutableStateOf<Color?>(cacheKey?.let { ArtworkColorCache[it] }?.let { Color(it) })
+    }
     LaunchedEffect(song?.id, onlineUrl) {
-        if (song == null) return@LaunchedEffect
+        if (song == null || color != null) return@LaunchedEffect
         val candidates = listOfNotNull(song.fallbackDrawableResId ?: song.artworkUri, onlineUrl)
         for (model in candidates) {
             val extracted = withContext(Dispatchers.IO) {
@@ -127,6 +138,8 @@ fun rememberArtworkColor(song: Song?): Color? {
                         .data(model)
                         .size(128)
                         .allowHardware(false)
+                        // This tiny copy must not replace the full cover in memory
+                        .memoryCachePolicy(CachePolicy.READ_ONLY)
                         .build()
                     val result = context.imageLoader.execute(request) as? SuccessResult
                     val bitmap = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
@@ -139,6 +152,7 @@ fun rememberArtworkColor(song: Song?): Color? {
             }
             if (extracted != null) {
                 color = extracted
+                if (cacheKey != null) ArtworkColorCache[cacheKey] = extracted.toArgb()
                 break
             }
         }
@@ -165,6 +179,8 @@ fun rememberArtworkSwatches(song: Song?): List<Color> {
                         .data(model)
                         .size(160)
                         .allowHardware(false)
+                        // This tiny copy must not replace the full cover in memory
+                        .memoryCachePolicy(CachePolicy.READ_ONLY)
                         .build()
                     val result = context.imageLoader.execute(request) as? SuccessResult
                     val bitmap = (result?.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
