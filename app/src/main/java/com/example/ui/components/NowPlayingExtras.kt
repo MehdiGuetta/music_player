@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.CompositingStrategy
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -867,8 +866,6 @@ fun FullScreenLyrics(
     onOpenLyricsTools: () -> Unit,
     onEditLyrics: (() -> Unit)? = null,
     lyricsOffsetMs: Long = 0L,
-    /** How far the screen is pulled down, in px (the player behind is only drawn when needed). */
-    onDragOffset: (Float) -> Unit = {},
 ) {
     val accent = backgroundColor ?: MaterialTheme.colorScheme.primary
     // Kept fairly dark so white lyrics stay readable even on bright covers
@@ -997,10 +994,6 @@ fun FullScreenLyrics(
 
     // Swipe down on the header (or pull down at the top of the lyrics) to close
     var closeOffset by remember { mutableFloatStateOf(0f) }
-    val latestOnDragOffset by rememberUpdatedState(onDragOffset)
-    LaunchedEffect(Unit) {
-        snapshotFlow { closeOffset }.collect { latestOnDragOffset(it) }
-    }
     val closeThresholdPx = with(density) { 110.dp.toPx() }
     val latestOnClose by rememberUpdatedState(onClose)
     val closeDistancePx = with(density) { 900.dp.toPx() }
@@ -1096,9 +1089,17 @@ fun FullScreenLyrics(
         }
     }
 
+    // The first time, jump straight to the sung line: gliding there built every line above it
+    // while the screen was still opening
+    var placedFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(activeIndex, manualScrollActive, selectionMode, song.id, fontScale) {
         if (!manualScrollActive && !selectionMode && activeIndex >= 0 && lines.isNotEmpty()) {
-            listState.glideToLine(activeIndex)
+            if (placedFor == song.id) {
+                listState.glideToLine(activeIndex)
+            } else {
+                placedFor = song.id
+                listState.scrollToItem(activeIndex, -with(density) { 110.dp.roundToPx() })
+            }
         }
     }
 
@@ -1742,7 +1743,6 @@ fun FullScreenLyrics(
                                                 startMs = 0L,
                                                 endMs = (lines.firstOrNull()?.timestampMs ?: 1L).coerceAtLeast(1L),
                                                 positionStateFlow = positionStateFlow,
-                                                isPlaying = isPlaying,
                                                 centered = centeredAlign,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1871,7 +1871,6 @@ fun FullScreenLyrics(
                                                     endMs = lines.getOrNull(index + 1)?.timestampMs
                                                         ?: (line.timestampMs + 8_000L),
                                                     positionStateFlow = positionStateFlow,
-                                                    isPlaying = isPlaying,
                                                     centered = centeredAlign,
                                                     modifier = Modifier.weight(1f),
                                                 )
@@ -1888,7 +1887,7 @@ fun FullScreenLyrics(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .graphicsLayer {
-                                                        alpha = lineAlpha.value
+                                                        alpha = if (karaoke) 1f else lineAlpha.value
                                                         compositingStrategy = CompositingStrategy.ModulateAlpha
                                                     }
                                                     .drawWithContent {
@@ -2572,7 +2571,7 @@ internal val LyricsFont = FontFamily(
 /**
  * An instrumental part in the lyrics: a rounded bar that fills from [startMs] to [endMs] while
  * it plays (with the time left beside it), and stays a short dim bar when it isn't the current
- * part. Fills smoothly between position updates; jumps only on a real seek.
+ * part. It simply follows the playback position; nothing runs while it isn't the current part.
  */
 @Composable
 private fun InstrumentalBreak(
@@ -2580,75 +2579,48 @@ private fun InstrumentalBreak(
     startMs: Long,
     endMs: Long,
     positionStateFlow: StateFlow<PlaybackPositionState>,
-    isPlaying: Boolean,
     centered: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val progress = remember { Animatable(0f) }
-    var remainingMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active, isPlaying, startMs, endMs) {
-        if (!active) {
-            progress.snapTo(0f)
-            return@LaunchedEffect
-        }
-        val span = (endMs - startMs).coerceAtLeast(500L).toFloat()
-        positionStateFlow.collectLatest { pos ->
-            // Whole seconds: the label only changes once a second
-            remainingMs = (endMs - pos.currentPositionMs).coerceAtLeast(0L) / 1_000L * 1_000L
-            val target = ((pos.currentPositionMs - startMs) / span).coerceIn(0f, 1f)
-            if (abs(target - progress.value) > 0.04f) progress.snapTo(target)
-            if (isPlaying && progress.value < 1f) {
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = ((1f - progress.value) * span).roundToInt().coerceAtLeast(1),
-                        easing = LinearEasing,
-                    ),
-                )
-            }
-        }
-    }
-    val barWidth by animateFloatAsState(
-        targetValue = if (active) 0.62f else 0.22f,
-        animationSpec = tween(durationMillis = 420, easing = Motion.Standard),
-        label = "instrumental_bar_width",
-    )
-    val barHeight by animateDpAsState(
-        targetValue = if (active) 7.dp else 5.dp,
-        animationSpec = tween(durationMillis = 420, easing = Motion.Standard),
-        label = "instrumental_bar_height",
-    )
-    val trackAlpha by animateFloatAsState(
-        targetValue = if (active) 0.22f else 0.14f,
-        animationSpec = tween(durationMillis = 420),
-        label = "instrumental_track_alpha",
-    )
     Row(
-        modifier = modifier.padding(vertical = 10.dp),
+        modifier = modifier
+            .height(36.dp)
+            .testTag(if (active) "lyrics_instrumental_active" else "lyrics_instrumental"),
         horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(barWidth)
-                .height(barHeight)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = trackAlpha))
-                .drawBehind {
-                    drawRect(Color.White, size = Size(size.width * progress.value, size.height))
-                }
-                .testTag(if (active) "lyrics_instrumental_active" else "lyrics_instrumental"),
-        )
-        androidx.compose.animation.AnimatedVisibility(
-            visible = active && remainingMs > 0L,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(160)),
-        ) {
+        if (active) {
+            val position by positionStateFlow.collectAsStateWithLifecycle()
+            val span = (endMs - startMs).coerceAtLeast(500L).toFloat()
+            // Position arrives about 4 times a second; this smooths the steps in between
+            val progress = animateFloatAsState(
+                targetValue = ((position.currentPositionMs - startMs) / span).coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 300, easing = LinearEasing),
+                label = "instrumental_progress",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.62f)
+                    .height(7.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f))
+                    .drawBehind {
+                        drawRect(Color.White, size = Size(size.width * progress.value, size.height))
+                    },
+            )
             Text(
-                text = formatDuration(remainingMs),
+                text = formatDuration((endMs - position.currentPositionMs).coerceAtLeast(0L)),
                 color = Color.White.copy(alpha = 0.6f),
                 style = TimecodeTextStyle,
                 modifier = Modifier.padding(start = 12.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.22f)
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f)),
             )
         }
     }
