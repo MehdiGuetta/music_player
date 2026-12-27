@@ -135,6 +135,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -878,7 +879,9 @@ fun FullScreenLyrics(
     val bottomSurface = Color.Black.copy(alpha = 0.48f).compositeOver(animatedSurface)
 
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
-    val lines = lyricsState.syncedLines
+    // Long gaps between two lines (instrumental parts with no marker) get a break line, so the
+    // progress bar shows there too instead of the previous line staying lit for 20 seconds
+    val lines = remember(lyricsState.syncedLines) { withInstrumentalBreaks(lyricsState.syncedLines) }
     val plainLines = lyricsState.plainLines
     val activeIndex by remember(lines) {
         derivedStateOf { LrcParser.findActiveLineIndex(lines, positionState.currentPositionMs) }
@@ -1723,52 +1726,17 @@ fun FullScreenLyrics(
                                 ) {
                                     if (isIntro) {
                                         item(key = "lyrics_intro_interlude") {
-                                            val firstTs = (lines.firstOrNull()?.timestampMs ?: 1L).coerceAtLeast(1L)
-                                            val introProgress = (positionState.currentPositionMs.toFloat() / firstTs.toFloat()).coerceIn(0f, 1f)
-                                            val remainingMs = (firstTs - positionState.currentPositionMs).coerceAtLeast(0L)
-                                            Column(
+                                            InstrumentalBreak(
+                                                active = true,
+                                                startMs = 0L,
+                                                endMs = (lines.firstOrNull()?.timestampMs ?: 1L).coerceAtLeast(1L),
+                                                positionStateFlow = positionStateFlow,
+                                                isPlaying = isPlaying,
+                                                centered = centeredAlign,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(Color.White.copy(alpha = 0.08f))
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp)
                                                     .testTag("lyrics_intro_banner"),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = "•  •  •  Instrumental intro",
-                                                        color = Color.White.copy(alpha = instrumentalPulse),
-                                                        fontFamily = LyricsFont,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 14.sp,
-                                                    )
-                                                    Text(
-                                                        text = "Starts in ${formatDuration(remainingMs)}",
-                                                        color = Color.White.copy(alpha = 0.72f),
-                                                        style = TimecodeTextStyle,
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(3.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.White.copy(alpha = 0.16f)),
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth(introProgress)
-                                                            .fillMaxHeight()
-                                                            .clip(CircleShape)
-                                                            .background(Color.White.copy(alpha = 0.88f)),
-                                                    )
-                                                }
-                                            }
+                                            )
                                         }
                                     }
 
@@ -1883,13 +1851,25 @@ fun FullScreenLyrics(
                                                 .testTag(if (isActive) "full_screen_lyric_active" else "full_screen_lyric_$index"),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = if (isBlankInstrumental) "•  •  •" else line.text,
+                                            if (isBlankInstrumental) {
+                                                // Instrumental part: a bar that fills until the next line
+                                                InstrumentalBreak(
+                                                    active = isActive && !selectionMode,
+                                                    startMs = line.timestampMs,
+                                                    endMs = lines.getOrNull(index + 1)?.timestampMs
+                                                        ?: (line.timestampMs + 8_000L),
+                                                    positionStateFlow = positionStateFlow,
+                                                    isPlaying = isPlaying,
+                                                    centered = centeredAlign,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            } else Text(
+                                                text = line.text,
                                                 fontFamily = LyricsFont,
                                                 color = animatedTextColor,
                                                 fontSize = (LYRIC_FONT_SIZE * fontScale).sp,
                                                 lineHeight = (LYRIC_LINE_HEIGHT * fontScale).sp,
-                                                letterSpacing = (-0.5).sp,
+                                                letterSpacing = (-0.6).sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 textAlign = if (centeredAlign) TextAlign.Center else TextAlign.Start,
                                                 onTextLayout = { layoutHolder.value = it },
@@ -1907,21 +1887,8 @@ fun FullScreenLyrics(
                                                             drawContent()
                                                         }
                                                     },
-                                                style = MaterialTheme.typography.headlineMedium.copy(
-                                                    shadow = if (isActive && !selectionMode) {
-                                                        Shadow(
-                                                            color = Color.White.copy(alpha = 0.24f),
-                                                            offset = Offset.Zero,
-                                                            blurRadius = 16f,
-                                                        )
-                                                    } else {
-                                                        Shadow(
-                                                            color = Color.Black.copy(alpha = 0.30f),
-                                                            offset = Offset(0f, 2f),
-                                                            blurRadius = 8f,
-                                                        )
-                                                    },
-                                                ),
+                                                // Plain white text: no glow or shadow
+                                                style = MaterialTheme.typography.headlineMedium.copy(shadow = null),
                                             )
 
                                             // Timestamp pill reveals gently during manual browsing for accurate tap-to-seek
@@ -2577,14 +2544,119 @@ private const val INACTIVE_LINE_SCALE = 0.92f
 private const val UNSUNG_ALPHA = 0.46f
 
 /**
- * Heavy, rounded geometric sans like Musixmatch's lyrics view (Plus Jakarta Sans, static bold
- * files so the weight is really heavy instead of a faked bold).
+ * Lyrics font: Inter (static SemiBold / Bold / ExtraBold files cut from Inter's display
+ * optical size, so big lines look crisp and really bold instead of a faked bold).
  */
 internal val LyricsFont = FontFamily(
-    Font(R.font.jakarta_semibold, FontWeight.SemiBold),
-    Font(R.font.jakarta_bold, FontWeight.Bold),
-    Font(R.font.jakarta_extrabold, FontWeight.ExtraBold),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+    Font(R.font.inter_extrabold, FontWeight.ExtraBold),
 )
+
+/**
+ * An instrumental part in the lyrics: a rounded bar that fills from [startMs] to [endMs] while
+ * it plays (with the time left beside it), and stays a short dim bar when it isn't the current
+ * part. Fills smoothly between position updates; jumps only on a real seek.
+ */
+@Composable
+private fun InstrumentalBreak(
+    active: Boolean,
+    startMs: Long,
+    endMs: Long,
+    positionStateFlow: StateFlow<PlaybackPositionState>,
+    isPlaying: Boolean,
+    centered: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { Animatable(0f) }
+    var remainingMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(active, isPlaying, startMs, endMs) {
+        if (!active) {
+            progress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val span = (endMs - startMs).coerceAtLeast(500L).toFloat()
+        positionStateFlow.collectLatest { pos ->
+            remainingMs = (endMs - pos.currentPositionMs).coerceAtLeast(0L)
+            val target = ((pos.currentPositionMs - startMs) / span).coerceIn(0f, 1f)
+            if (abs(target - progress.value) > 0.04f) progress.snapTo(target)
+            if (isPlaying && progress.value < 1f) {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = ((1f - progress.value) * span).roundToInt().coerceAtLeast(1),
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+        }
+    }
+    val barWidth by animateFloatAsState(
+        targetValue = if (active) 0.62f else 0.22f,
+        animationSpec = tween(durationMillis = 420, easing = Motion.Standard),
+        label = "instrumental_bar_width",
+    )
+    val barHeight by animateDpAsState(
+        targetValue = if (active) 7.dp else 5.dp,
+        animationSpec = tween(durationMillis = 420, easing = Motion.Standard),
+        label = "instrumental_bar_height",
+    )
+    val trackAlpha by animateFloatAsState(
+        targetValue = if (active) 0.22f else 0.14f,
+        animationSpec = tween(durationMillis = 420),
+        label = "instrumental_track_alpha",
+    )
+    Row(
+        modifier = modifier.padding(vertical = 10.dp),
+        horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(barWidth)
+                .height(barHeight)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = trackAlpha))
+                .drawBehind {
+                    drawRect(Color.White, size = Size(size.width * progress.value, size.height))
+                }
+                .testTag(if (active) "lyrics_instrumental_active" else "lyrics_instrumental"),
+        )
+        androidx.compose.animation.AnimatedVisibility(
+            visible = active && remainingMs > 0L,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+        ) {
+            Text(
+                text = formatDuration(remainingMs),
+                color = Color.White.copy(alpha = 0.6f),
+                style = TimecodeTextStyle,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Adds a blank (instrumental) line in long gaps between two sung lines. The break starts a few
+ * seconds after the previous line, so that line still has time to be sung.
+ */
+private fun withInstrumentalBreaks(lines: List<LyricLine>): List<LyricLine> {
+    if (lines.size < 2) return lines
+    val out = ArrayList<LyricLine>(lines.size + 4)
+    for (i in lines.indices) {
+        val line = lines[i]
+        out += line
+        val next = lines.getOrNull(i + 1) ?: continue
+        if (line.text.isBlank() || next.text.isBlank()) continue
+        val gap = next.timestampMs - line.timestampMs
+        if (gap >= 14_000L) {
+            val breakAt = line.timestampMs + (gap * 0.4f).toLong().coerceIn(4_000L, 8_000L)
+            out += LyricLine(timestampMs = breakAt, text = "")
+        }
+    }
+    return out
+}
 
 private const val LYRIC_MODE_LINE = 0
 private const val LYRIC_MODE_WORD = 1

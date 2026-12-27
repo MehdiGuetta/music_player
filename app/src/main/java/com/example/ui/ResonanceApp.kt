@@ -65,6 +65,9 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -944,18 +947,40 @@ internal fun ResonanceAppContent(
             }
         }
 
+        // Dim layer behind Now Playing: fades in and out with it, and lightens while the card
+        // is dragged down. Lives here (not inside Now Playing) so it can never stay stuck.
+        val nowPlayingDrag = remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(showNowPlaying) {
+            if (showNowPlaying) nowPlayingDrag.floatValue = 0f
+        }
+        AnimatedVisibility(
+            visible = showNowPlaying && playbackState.currentSong != null,
+            enter = fadeIn(tween(durationMillis = 320, easing = Motion.Standard)),
+            exit = fadeOut(tween(durationMillis = 240, easing = Motion.Standard)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - nowPlayingDrag.floatValue }
+                    .background(Color.Black.copy(alpha = 0.6f)),
+            )
+        }
+
         // Full-screen Now Playing overlay
         AnimatedVisibility(
             visible = showNowPlaying && playbackState.currentSong != null,
             enter = Motion.sheetEnter,
             exit = Motion.sheetExit,
         ) {
+            val nowPlayingSheetProgress by rememberSheetProgress()
             val currentSong = playbackState.currentSong
             if (currentSong != null) {
                 val onToggleCurrentFavorite = remember(currentSong.id, viewModel) {
                     { viewModel.toggleFavorite(currentSong.id) }
                 }
                 NowPlayingScreen(
+                    sheetProgress = { nowPlayingSheetProgress },
+                    onDragProgress = { nowPlayingDrag.floatValue = it },
                     playbackState = playbackState,
                     positionStateFlow = viewModel.playbackPositionState,
                     lyricsState = lyricsState,
