@@ -1,6 +1,18 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
@@ -80,14 +92,56 @@ object Motion {
     private val slideSpec = tween<IntOffset>(durationMillis = 340, easing = Standard)
     private fun slideDistance(fullWidth: Int) = (fullWidth * 0.18f).toInt()
 
+    // A touch of depth: the page coming in grows from 97%, the page going back shrinks to 97%
     val forwardEnter: EnterTransition =
-        slideInHorizontally(slideSpec) { slideDistance(it) } + fadeIn(enter(220, delay = 60))
+        slideInHorizontally(slideSpec) { slideDistance(it) } +
+            fadeIn(enter(220, delay = 60)) +
+            scaleIn(enter(340), initialScale = 0.97f)
     val forwardExit: ExitTransition =
         slideOutHorizontally(slideSpec) { -slideDistance(it) } + fadeOut(tween(90, easing = EmphasizedAccelerate))
     val backEnter: EnterTransition =
         slideInHorizontally(slideSpec) { -slideDistance(it) } + fadeIn(enter(220, delay = 60))
     val backExit: ExitTransition =
-        slideOutHorizontally(slideSpec) { slideDistance(it) } + fadeOut(tween(90, easing = EmphasizedAccelerate))
+        slideOutHorizontally(slideSpec) { slideDistance(it) } +
+            fadeOut(tween(160, easing = EmphasizedAccelerate)) +
+            scaleOut(tween(240, easing = EmphasizedAccelerate), targetScale = 0.97f)
+}
+
+/**
+ * How far a full-screen sheet (Now Playing, lyrics) is through opening (0 = closed, 1 = open),
+ * following the same timing as [Motion.sheetEnter] / [Motion.sheetExit].
+ */
+@Composable
+fun AnimatedVisibilityScope.rememberSheetProgress(): State<Float> = transition.animateFloat(
+    transitionSpec = {
+        if (targetState == EnterExitState.Visible) {
+            tween(durationMillis = 420, easing = Motion.EmphasizedDecelerate)
+        } else {
+            tween(durationMillis = 260, easing = Motion.EmphasizedAccelerate)
+        }
+    },
+    label = "sheet_progress",
+) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+
+/**
+ * Makes a full-screen sheet look like a card while it moves: rounded top corners and a slight
+ * scale from the bottom while it opens or closes, square and full size once settled.
+ * [dragCornerPx] rounds the corners while the user drags the sheet down.
+ * Runs in the draw phase only (no recomposition per frame).
+ */
+fun Modifier.sheetSurface(
+    progress: () -> Float,
+    dragCornerPx: () -> Float = { 0f },
+    maxCorner: Dp = 28.dp,
+): Modifier = graphicsLayer {
+    val p = progress().coerceIn(0f, 1f)
+    val radius = maxOf((1f - p) * maxCorner.toPx(), dragCornerPx())
+    shape = RoundedCornerShape(topStart = radius, topEnd = radius, bottomEnd = 0f, bottomStart = 0f)
+    clip = true
+    val scale = 0.94f + 0.06f * p
+    scaleX = scale
+    scaleY = scale
+    transformOrigin = TransformOrigin(0.5f, 1f)
 }
 
 /** True for the five bottom-bar destinations. */

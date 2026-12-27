@@ -1007,8 +1007,11 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("But I recently discovered it's a heatless fire").assertIsDisplayed()
         composeRule.onNodeWithTag("lyrics_controls_resizer").assertIsDisplayed()
 
-        // Tap upcoming line seeks to its timestamp
-        composeRule.onNodeWithTag("full_screen_lyric_2").performClick()
+        // Long gaps (15 s and 25 s here) get an instrumental break with a progress bar
+        composeRule.onNodeWithTag("full_screen_lyric_3").assertExists()
+
+        // Tap upcoming line seeks to its timestamp (index 4: two breaks were added before it)
+        composeRule.onNodeWithTag("full_screen_lyric_4").performClick()
         composeRule.waitForIdle()
         assertEquals(45_000L, seekedTo)
 

@@ -7,6 +7,9 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.snapshotFlow
+import com.example.ui.rememberSheetProgress
+import com.example.ui.sheetSurface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -172,6 +175,10 @@ fun NowPlayingScreen(
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 0..1 while the screen opens/closes (from its AnimatedVisibility), for the card look. */
+    sheetProgress: () -> Float = { 1f },
+    /** 0..1 as the card is dragged down, so the dim layer behind can lighten. */
+    onDragProgress: (Float) -> Unit = {},
     fadeSeconds: Int = 0,
     normalizeVolume: Boolean = false,
     onFadeSecondsChange: (Int) -> Unit = {},
@@ -239,8 +246,18 @@ fun NowPlayingScreen(
         // Swipe up on the card opens the lyrics
         var openLyricsPull by remember { mutableFloatStateOf(0f) }
         val openLyricsThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
-        val dragProgress = (dismissOffset / screenHeightPx).coerceIn(0f, 1f)
-        val topCornerRadius = ((dismissOffset / 36f).coerceIn(0f, 1f) * 28f).dp
+        val cornerPx = with(LocalDensity.current) { 28.dp.toPx() }
+        val latestOnDragProgress by rememberUpdatedState(onDragProgress)
+        LaunchedEffect(screenHeightPx) {
+            snapshotFlow { (dismissOffset / screenHeightPx).coerceIn(0f, 1f) }
+                .collect { latestOnDragProgress(it) }
+        }
+        // Safety net: if the card ends up fully pulled down, always close (never leave an
+        // invisible Now Playing over the app)
+        LaunchedEffect(screenHeightPx) {
+            snapshotFlow { dismissOffset >= screenHeightPx * 0.985f }
+                .collect { offScreen -> if (offScreen) latestOnCollapse() }
+        }
 
         val dismissConnection = remember(screenHeightPx) {
             object : NestedScrollConnection {
@@ -283,38 +300,44 @@ fun NowPlayingScreen(
                     if (dismissOffset <= 0f) return Velocity.Zero
                     val shouldClose = dismissOffset > screenHeightPx * 0.22f || available.y > 1600f
                     val target = if (shouldClose) screenHeightPx else 0f
-                    // Continue with the finger's speed, then settle without bouncing
-                    animate(
-                        initialValue = dismissOffset,
-                        targetValue = target,
-                        initialVelocity = available.y,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = if (shouldClose) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
-                        ),
-                    ) { value, _ -> dismissOffset = value }
-                    if (shouldClose) {
-                        latestOnCollapse()
+                    var finished = false
+                    try {
+                        // Continue with the finger's speed, then settle without bouncing
+                        animate(
+                            initialValue = dismissOffset,
+                            targetValue = target,
+                            initialVelocity = available.y,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = if (shouldClose) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
+                            ),
+                        ) { value, _ -> dismissOffset = value }
+                        finished = true
+                    } finally {
+                        // Even if the animation is interrupted, finish what the swipe decided:
+                        // close, or put the card back (it used to get stuck half-way)
+                        if (shouldClose) {
+                            latestOnCollapse()
+                        } else if (!finished) {
+                            dismissOffset = 0f
+                        }
                     }
                     return available
                 }
             }
         }
 
-        // Dimmed backdrop behind the sliding card so the underlying library peers through
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f * (1f - dragProgress))),
-        )
-
-        val cardShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
+        // The dim layer behind the card now lives in ResonanceApp, where it fades in and out
+        // with this screen (it could stay stuck dark over the app before)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(0, dismissOffset.roundToInt()) }
-                .clip(cardShape)
+                .sheetSurface(
+                    progress = sheetProgress,
+                    dragCornerPx = { (dismissOffset / 36f).coerceIn(0f, 1f) * cornerPx },
+                )
                 .background(MaterialTheme.colorScheme.background)
                 .background(Brush.verticalGradient(listOf(tint, Color.Transparent)))
                 .nestedScroll(dismissConnection)
@@ -659,33 +682,40 @@ fun NowPlayingScreen(
                 enter = Motion.sheetEnter,
                 exit = Motion.sheetExit,
             ) {
-                FullScreenLyrics(
-                    song = song,
-                    lyricsState = lyricsState,
-                    positionStateFlow = positionStateFlow,
-                    isPlaying = playbackState.isPlaying,
-                    isFavorite = isFavorite,
-                    backgroundColor = artworkColor,
-                    onSeekTo = onSeekTo,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipNext = onSkipNext,
-                    onSkipPrevious = onSkipPrevious,
-                    onToggleFavorite = onToggleFavorite,
-                    onClose = { showLyrics = false },
-                    onOpenLyricsTools = { showLyricsTools = true },
-                    lyricsOffsetMs = lyricsOffsetMs,
-                    onEditLyrics = if (onSaveLyrics != null) {
-                        {
-                            if (onLoadLyricsText != null) {
-                                onLoadLyricsText(song.id) { text -> editLyricsText = text }
-                            } else {
-                                editLyricsText = ""
+                val lyricsSheetProgress by rememberSheetProgress()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .sheetSurface(progress = { lyricsSheetProgress }),
+                ) {
+                    FullScreenLyrics(
+                        song = song,
+                        lyricsState = lyricsState,
+                        positionStateFlow = positionStateFlow,
+                        isPlaying = playbackState.isPlaying,
+                        isFavorite = isFavorite,
+                        backgroundColor = artworkColor,
+                        onSeekTo = onSeekTo,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = onSkipNext,
+                        onSkipPrevious = onSkipPrevious,
+                        onToggleFavorite = onToggleFavorite,
+                        onClose = { showLyrics = false },
+                        onOpenLyricsTools = { showLyricsTools = true },
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        onEditLyrics = if (onSaveLyrics != null) {
+                            {
+                                if (onLoadLyricsText != null) {
+                                    onLoadLyricsText(song.id) { text -> editLyricsText = text }
+                                } else {
+                                    editLyricsText = ""
+                                }
                             }
-                        }
-                    } else {
-                        null
-                    },
-                )
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
         }
     }
