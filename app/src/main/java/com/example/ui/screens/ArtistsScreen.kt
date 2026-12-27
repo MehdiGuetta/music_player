@@ -106,7 +106,7 @@ private fun ArtistRowItem(
             modifier = Modifier.size(52.dp),
             shape = CircleShape,
             iconSize = 22.dp,
-            artworkSize = 104.dp,
+            artworkSize = 52.dp,
             crossfade = false,
         )
 

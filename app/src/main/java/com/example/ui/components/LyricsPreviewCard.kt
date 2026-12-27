@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -82,21 +83,25 @@ fun LyricsPreviewCard(
     modifier: Modifier = Modifier,
     lyricsOffsetMs: Long = 0L,
     onEditLyrics: (() -> Unit)? = null,
+    /** False while the card is out of sight: it then jumps to the sung line instead of gliding. */
+    animateFollow: () -> Boolean = { true },
 ) {
     val base = remember(coverColor) { lyricsSurfaceColor(coverColor) }
-    val animatedBase by animateColorAsState(
+    val animatedBase = animateColorAsState(
         targetValue = base,
         animationSpec = tween(durationMillis = 600, easing = Motion.Standard),
         label = "lyrics_preview_color",
     )
-    val deep = Color.Black.copy(alpha = 0.34f).compositeOver(animatedBase)
     val hasLyrics = lyricsState.hasLyrics
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(animatedBase, deep)))
+            .drawBehind {
+                val top = animatedBase.value
+                drawRect(Brush.verticalGradient(listOf(top, Color.Black.copy(alpha = 0.34f).compositeOver(top))))
+            }
             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
             .clickable(enabled = hasLyrics, onClick = onShowLyrics)
             .padding(start = 22.dp, end = 16.dp, top = 14.dp, bottom = 20.dp)
@@ -209,7 +214,11 @@ fun LyricsPreviewCard(
                     )
                 }
 
-                1 -> SyncedPreview(lyricsState = lyricsState, positionStateFlow = positionStateFlow)
+                1 -> SyncedPreview(
+                    lyricsState = lyricsState,
+                    positionStateFlow = positionStateFlow,
+                    animateFollow = animateFollow,
+                )
 
                 2 -> {
                     val nonBlank = remember(lyricsState.plainLines) {
@@ -350,6 +359,7 @@ fun LyricsPreviewCard(
 private fun SyncedPreview(
     lyricsState: LyricsUiState,
     positionStateFlow: StateFlow<PlaybackPositionState>,
+    animateFollow: () -> Boolean,
 ) {
     val lines = lyricsState.syncedLines
     val positionState by positionStateFlow.collectAsStateWithLifecycle()
@@ -359,7 +369,9 @@ private fun SyncedPreview(
     }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIndex, lines) {
-        if (activeIndex in lines.indices) listState.glideTo(activeIndex)
+        if (activeIndex in lines.indices) {
+            if (animateFollow()) listState.glideTo(activeIndex) else listState.scrollToItem(activeIndex)
+        }
     }
 
     val firstTimestampMs = lines.firstOrNull()?.timestampMs

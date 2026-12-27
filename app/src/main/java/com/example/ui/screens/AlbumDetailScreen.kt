@@ -253,7 +253,7 @@ fun AlbumDetailScreen(
                                     modifier = Modifier.size(140.dp),
                                     shape = RoundedCornerShape(20.dp),
                                     iconSize = 40.dp,
-                                    artworkSize = 280.dp,
+                                    artworkSize = 140.dp,
                                     crossfade = false,
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -352,7 +352,7 @@ private fun AlbumHero(
                     .shadow(elevation = 24.dp, shape = RoundedCornerShape(26.dp), clip = false),
                 shape = RoundedCornerShape(26.dp),
                 iconSize = 64.dp,
-                artworkSize = 460.dp,
+                artworkSize = 230.dp,
                 crossfade = false,
             )
 

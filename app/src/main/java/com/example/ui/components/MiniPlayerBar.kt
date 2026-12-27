@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -115,7 +117,7 @@ fun MiniPlayerBar(
                     .clip(RoundedCornerShape(12.dp)),
                 shape = RoundedCornerShape(12.dp),
                 iconSize = 18.dp,
-                artworkSize = 88.dp,
+                artworkSize = 44.dp,
                 crossfade = false,
             )
 
@@ -194,25 +196,24 @@ private fun MiniPlayerProgressIndicator(
     positionStateFlow: StateFlow<PlaybackPositionState>,
     modifier: Modifier = Modifier,
 ) {
-    val positionState by positionStateFlow.collectAsStateWithLifecycle()
-    val progress = if (positionState.durationMs > 0L) {
-        (positionState.currentPositionMs.toFloat() / positionState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
+    // Read while drawing, so a tick only repaints this thin line
+    val positionState = positionStateFlow.collectAsStateWithLifecycle()
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val fillColor = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(2.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(progress)
-                .height(2.dp)
-                .background(MaterialTheme.colorScheme.primary),
-        )
-    }
+            .drawBehind {
+                val position = positionState.value
+                val progress = if (position.durationMs > 0L) {
+                    (position.currentPositionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                drawRect(trackColor)
+                drawRect(fillColor, size = Size(size.width * progress, size.height))
+            },
+    )
 }

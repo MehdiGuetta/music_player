@@ -297,7 +297,7 @@ private fun PlaylistRowItem(
                 song = coverSong,
                 modifier = Modifier.size(52.dp),
                 shape = RoundedCornerShape(14.dp),
-                artworkSize = 104.dp,
+                artworkSize = 52.dp,
                 crossfade = false,
             )
         } else {

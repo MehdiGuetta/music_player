@@ -367,7 +367,7 @@ private fun MixCard(
                     .size(72.dp),
                 shape = RoundedCornerShape(16.dp),
                 iconSize = 28.dp,
-                artworkSize = 144.dp,
+                artworkSize = 72.dp,
                 crossfade = false,
             )
         }
@@ -493,7 +493,7 @@ private fun CoverTile(
             modifier = Modifier.size(140.dp),
             shape = RoundedCornerShape(22.dp),
             iconSize = 40.dp,
-            artworkSize = 280.dp,
+            artworkSize = 140.dp,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(

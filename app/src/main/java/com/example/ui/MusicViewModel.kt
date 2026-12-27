@@ -195,7 +195,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val favoriteSongs: StateFlow<List<Song>> = combine(allSongs, favoriteIds) { songs, favIds ->
         val byId = songs.associateBy { it.id }
         favIds.mapNotNull { byId[it] }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),

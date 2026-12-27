@@ -136,7 +136,8 @@ fun Modifier.sheetSurface(
 ): Modifier = graphicsLayer {
     val p = progress().coerceIn(0f, 1f)
     val radius = maxOf((1f - p) * maxCorner.toPx(), dragCornerPx())
-    shape = RoundedCornerShape(topStart = radius, topEnd = radius, bottomEnd = 0f, bottomStart = 0f)
+    // One radius for all corners: the GPU clips that for free, top-only corners need a slow path clip
+    shape = RoundedCornerShape(radius)
     clip = true
     val scale = 0.94f + 0.06f * p
     scaleX = scale
