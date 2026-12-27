@@ -2,9 +2,6 @@ package com.example.ui.screens
 
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.Spring
 import com.example.ui.Motion
@@ -14,7 +11,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.snapshotFlow
-import com.example.ui.rememberSheetProgress
 import com.example.ui.sheetSurface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -258,9 +254,6 @@ fun NowPlayingScreen(
         }
     }
     val pageScroll = rememberScrollState()
-    // Set while the lyrics screen is open; when it fully covers the player, the player is not drawn
-    val lyricsSheet = remember { mutableStateOf<State<Float>?>(null) }
-    val lyricsDrag = remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -371,10 +364,6 @@ fun NowPlayingScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
-                        val covered = (lyricsSheet.value?.value ?: 0f) >= 1f && lyricsDrag.floatValue <= 0f
-                        if (!covered) drawContent()
-                    }
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val artworkSize = minOf(maxWidth - 64.dp, (maxHeight - 410.dp).coerceAtLeast(210.dp))
@@ -718,46 +707,33 @@ fun NowPlayingScreen(
                 enter = Motion.sheetEnter,
                 exit = Motion.sheetExit,
             ) {
-                val lyricsSheetProgress = rememberSheetProgress()
-                DisposableEffect(lyricsSheetProgress) {
-                    lyricsDrag.floatValue = 0f
-                    lyricsSheet.value = lyricsSheetProgress
-                    onDispose { lyricsSheet.value = null }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .sheetSurface(progress = { lyricsSheetProgress.value }),
-                ) {
-                    FullScreenLyrics(
-                        song = song,
-                        lyricsState = lyricsState,
-                        positionStateFlow = positionStateFlow,
-                        isPlaying = playbackState.isPlaying,
-                        isFavorite = isFavorite,
-                        backgroundColor = artworkColor,
-                        onSeekTo = onSeekTo,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onToggleFavorite = onToggleFavorite,
-                        onClose = { showLyrics = false },
-                        onDragOffset = { lyricsDrag.floatValue = it },
-                        onOpenLyricsTools = { showLyricsTools = true },
-                        lyricsOffsetMs = lyricsOffsetMs,
-                        onEditLyrics = if (onSaveLyrics != null) {
-                            {
-                                if (onLoadLyricsText != null) {
-                                    onLoadLyricsText(song.id) { text -> editLyricsText = text }
-                                } else {
-                                    editLyricsText = ""
-                                }
+                FullScreenLyrics(
+                    song = song,
+                    lyricsState = lyricsState,
+                    positionStateFlow = positionStateFlow,
+                    isPlaying = playbackState.isPlaying,
+                    isFavorite = isFavorite,
+                    backgroundColor = artworkColor,
+                    onSeekTo = onSeekTo,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious,
+                    onToggleFavorite = onToggleFavorite,
+                    onClose = { showLyrics = false },
+                    onOpenLyricsTools = { showLyricsTools = true },
+                    lyricsOffsetMs = lyricsOffsetMs,
+                    onEditLyrics = if (onSaveLyrics != null) {
+                        {
+                            if (onLoadLyricsText != null) {
+                                onLoadLyricsText(song.id) { text -> editLyricsText = text }
+                            } else {
+                                editLyricsText = ""
                             }
-                        } else {
-                            null
-                        },
-                    )
-                }
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }
